@@ -2,5 +2,51 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "baseBranchPatterns": [
+    "dev"
+  ],
+  "enabledManagers": [
+    "gradle",
+    "github-actions"
+  ],
+  "prConcurrentLimit": 3,
+  "automerge": false,
+  "ignoreDeps": [
+    "top.yukonga.miuix.kmp:miuix-nav-android"
+  ],
+  "packageRules": [
+    {
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchDepTypes": [
+        "plugin"
+      ],
+      "matchPackageNames": [
+        "org.jetbrains.kotlin.*"
+      ],
+      "groupName": "Kotlin plugins"
+    },
+    {
+      "matchPackageNames": [
+        "com.mikepenz.aboutlibraries.plugin:*",
+        "com.mikepenz:aboutlibraries-*"
+      ],
+      "groupName": "AboutLibraries"
+    },
+    {
+      "matchPackageNames": [
+        "io.github.libxposed:api",
+        "io.github.libxposed:service"
+      ],
+      "groupName": "libxposed"
+    },
+    {
+      "matchPackageNames": [
+        "com.android.application:com.android.application.gradle.plugin"
+      ],
+      "dependencyDashboardApproval": true
+    }
   ]
 }
