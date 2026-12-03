@@ -104,7 +104,7 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.4-103b737b-SNAPSHOT")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3:1.5.0-beta01")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.materialkolor:material-kolor-material3:6.0.0")
     implementation("com.mikepenz:aboutlibraries-core:15.3.0")
