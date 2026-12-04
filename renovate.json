@@ -47,6 +47,12 @@
         "com.android.application:com.android.application.gradle.plugin"
       ],
       "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "androidx.compose.material3:material3"
+      ],
+      "allowedVersions": ">=1.0.0-alpha01"
     }
   ],
   "dependencyDashboard": false
