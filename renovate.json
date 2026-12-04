@@ -46,7 +46,8 @@
       "matchPackageNames": [
         "com.android.application:com.android.application.gradle.plugin"
       ],
-      "dependencyDashboardApproval": true
+      "enabled": false
     }
-  ]
+  ],
+  "dependencyDashboard": false
 }
