@@ -50,9 +50,11 @@
     },
     {
       "matchPackageNames": [
-        "androidx.compose.material3:material3"
+        "androidx.compose.material3:material3",
+        "androidx.compose:compose-bom"
       ],
-      "allowedVersions": ">=1.0.0-alpha01"
+      "enabled": false,
+      "description": "Compose libs are upgraded via BOM pin in app/build.gradle.kts; alpha needs newer AGP first"
     }
   ],
   "dependencyDashboard": false
