@@ -5,7 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import me.acardia.amalor.NativeFeatureOptions
 
-/** Disable only the QS color spotlight; the OEM touch/scale feedback remains in place. */
+/** Disable the QS color spotlight; press scaling is governed by QsPressFeedbackHook. */
 internal class QsSpotLightHook(private val r: NativeFeatures, private val isTile: (View) -> Boolean) {
     fun install() {
         val shared = r.type("com.oplus.systemui.qs.base.spotlight.SharedSpotLightEffect")

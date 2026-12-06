@@ -79,8 +79,8 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
     private val mediaOutputLabels = WeakHashMap<TextView, Unit>()
     private val titles = WeakHashMap<TextView, WeakReference<View>>()
     private val iconHosts = WeakHashMap<ImageView, WeakReference<View>>()
-    private val clickMotion by lazy { QsTileClickMotion(r) { synchronized(iconHosts) { iconHosts.keys.toList() } } }
     private val iconProxies = WeakHashMap<ImageView, WeakReference<Any>>()
+    private val clickMotion by lazy { QsTileClickMotion(r) { synchronized(iconHosts) { iconHosts.keys.toList() } } }
     private val roleIds = mutableMapOf<String, Int>()
     private val reported = mutableSetOf<String>()
     private var refreshPending = false
@@ -97,10 +97,10 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
     internal data class Colors(
         val active: Int, val onActive: Int, val inactive: Int, val inactiveIcon: Int,
         val onInactive: Int, val onSecondary: Int, val panel: Int, val disabled: Int, val disabledIcon: Int,
-        val surfaceContainer: Int, val outlineVariant: Int, val secondaryContainer: Int,
+        val surfaceContainer: Int, val surfaceVariant: Int, val outlineVariant: Int, val secondaryContainer: Int,
         val outputTrack: Int, val outputProgress: Int,
     )
-    private enum class SurfaceKind { Tile, HighlightCard, HighlightIcon, SelectedIndicator, Control, PrimaryControl, Detail, Media }
+    private enum class SurfaceKind { Tile, HighlightCard, HighlightIcon, SelectedIndicator, Control, PrimaryControl, ClearAll, Detail, Media }
     private data class NativeTileState(val state: Int, val disabledByPolicy: Boolean)
     private data class BackgroundTarget(val view: View, val kind: SurfaceKind, val stateProxy: Any? = null,
         val provider: Any? = null, val colorOwner: View? = null, val shape: QsShapeRules.Kind? = null,
@@ -125,8 +125,10 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         val view = WeakReference(view)
         val provider = WeakReference(provider)
     }
-    private class ContentWatch(val repaint: (View) -> Unit) {
+    private class ContentWatch(val plain: Boolean, val repaint: (View) -> Unit) {
         var pending: OneShotPreDrawListener? = null
+        lateinit var attach: View.OnAttachStateChangeListener
+        lateinit var layout: View.OnLayoutChangeListener
     }
     private class HeaderTextBinding(context: Context, colors: ColorStateList) {
         var context = WeakReference(context)
@@ -143,6 +145,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             "tile states" to ::installTileStates,
             "expressive shapes" to { QsShapeMotion(r).also { it.install(); shapes = it } },
             "click-only connected feedback" to { clickMotion.install() },
+            "press scaling policy" to { QsPressFeedbackHook(r, ::isTile).install() },
             "icons" to ::installIcons,
             "backgrounds" to ::installBackgrounds,
             "device space" to ::installDeviceSpace,
@@ -239,6 +242,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             disabled = ColorUtils.setAlphaComponent(role("system_surface"), 46),
             disabledIcon = ColorUtils.setAlphaComponent(role("system_on_surface_variant"), 97),
             surfaceContainer = role("system_surface_container"),
+            surfaceVariant = ColorUtils.setAlphaComponent(role("system_surface_variant"), 255),
             outlineVariant = role("system_outline_variant"),
             secondaryContainer = role("system_secondary_container"),
             outputTrack = outputTrack, outputProgress = outputProgress,
@@ -482,13 +486,13 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         if (view is ViewGroup) for (index in 0 until view.childCount) tintDetailTexts(view.getChildAt(index), knownDetail)
     }
 
-    private fun watchDetailContent(view: View, detail: Boolean = true, repaintControls: (View) -> Unit = ::tintControls) {
+    private fun watchDetailContent(view: View, detail: Boolean = true, repaintControls: ((View) -> Unit)? = null) {
         val watched = if (detail) watchedDetails else watchedControls
         var created = false
         val entry = synchronized(watched) {
             watched.getOrPut(view) {
                 created = true
-                ContentWatch { root ->
+                ContentWatch(repaintControls == null) { root ->
                     if (detail) {
                         tintDetailTexts(root, knownDetail = true)
                         detailControlTint?.invoke(root)
@@ -496,19 +500,21 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
                             detailLifecycleReported = true
                             r.info("QS event-driven detail repaint active: ${root.javaClass.name}")
                         }
-                    } else repaintControls(root)
+                    } else if (repaintControls != null) repaintControls(root) else tintControls(root)
                 }
             }
         }
         if (created) {
-            view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            entry.attach = object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) = requestContentRepaint(v, detail)
                 override fun onViewDetachedFromWindow(v: View) {
                     entry.pending?.removeListener()
                     entry.pending = null
                 }
-            })
-            view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> requestContentRepaint(v, detail) }
+            }
+            entry.layout = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> requestContentRepaint(v, detail) }
+            view.addOnAttachStateChangeListener(entry.attach)
+            view.addOnLayoutChangeListener(entry.layout)
         }
         requestContentRepaint(view, detail)
     }
@@ -1157,12 +1163,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         }
     }
 
-    private class RoundControlBackground : GradientDrawable() {
-        override fun onBoundsChange(bounds: Rect) {
-            super.onBoundsChange(bounds)
-            cornerRadius = minOf(bounds.width(), bounds.height()) / 2f
-        }
-    }
+    private val roundFills = WeakHashMap<View, WeakReference<GradientDrawable>>()
 
     private fun isRoundNotificationControl(view: View): Boolean =
         synchronized(notificationButtons) { notificationButtons.containsKey(view) } ||
@@ -1378,21 +1379,34 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrDefault("")
             val primary = QsAppearanceRules.primaryQsButton(name)
             if (primary != null) {
-                val kind = if (primary) SurfaceKind.PrimaryControl else SurfaceKind.Control
+                val round = isRoundNotificationControl(view)
+                val clear = round && name == "clear_all"
+                val kind = when {
+                    clear -> SurfaceKind.ClearAll
+                    primary -> SurfaceKind.PrimaryControl
+                    else -> SurfaceKind.Control
+                }
                 synchronized(controlBackgrounds) { controlBackgrounds[view] = kind }
-                val color = if (primary) palette.active else palette.inactive
-                if (isRoundNotificationControl(view)) {
+                val color = if (clear) palette.surfaceVariant else if (primary) palette.active else palette.inactive
+                if (round) {
                     val native = view.background
-                    val fill = native as? RoundControlBackground ?: RoundControlBackground().also {
-                        it.alpha = native?.alpha ?: 255
+                    val fill = roundFills[view]?.get()?.takeIf { it === native } ?: GradientDrawable().also {
+                        it.cornerRadius = Float.MAX_VALUE // GradientDrawable clamps to half its smaller bound.
+                        it.alpha = if (clear) 255 else native?.alpha ?: 255
                         view.background = it
+                        roundFills[view] = WeakReference(it)
                     }
                     if (view.backgroundTintList != null) view.backgroundTintList = null
                     if (fill.color?.defaultColor != color) fill.setColor(color)
                 } else if (view.background != null && view.backgroundTintList?.defaultColor != color) {
                     view.backgroundTintList = ColorStateList.valueOf(color)
                 }
-                foreground(view, if (!view.isEnabled) palette.disabledIcon else if (primary) palette.onActive else palette.onInactive)
+                foreground(view, when {
+                    !view.isEnabled -> palette.disabledIcon
+                    clear -> palette.onSecondary
+                    primary -> palette.onActive
+                    else -> palette.onInactive
+                })
                 return
             }
             if (view is TextView && QsAppearanceRules.primaryHeaderText(name)) {
@@ -1534,6 +1548,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         val title = r.field(media, "title")
         val secondary = listOf("text", "defaultTip").map { r.field(media, it) }
         val cover = r.field(media, "coverImg")
+        val coverOverlay = runCatching { r.field(media, "coverImgOverlay") }.getOrNull()
         val defaultCover = r.field(media, "defaultCover")
         val coverColors = WeakHashMap<Drawable, Int>()
         val output = r.field(media, "mediaOutputBtn")
@@ -1555,6 +1570,20 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         fun icon(view: ImageView?, color: Int) {
             if (view != null) tintImage(view, color)
         }
+        fun tintCover(view: View, palette: Colors) {
+            if (!defaultCover.getBoolean(view)) return
+            val image = cover.get(view) as? ImageView ?: return
+            if (coverOverlay != null) {
+                // The newer cover is two opaque vector layers with independent ImageView tints.
+                tintImage(image, palette.inactiveIcon)
+                icon(coverOverlay.get(view) as? ImageView, palette.onSecondary)
+            } else image.drawable?.let { drawable ->
+                if (coverColors[drawable] != palette.onSecondary) {
+                    drawable.mutate().setTint(palette.onSecondary)
+                    coverColors[drawable] = palette.onSecondary
+                }
+            }
+        }
         fun tint(view: View) {
             if (!r.enabled(key)) return
             val palette = colors(view.context)
@@ -1565,12 +1594,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             }
             text(title.get(view) as? TextView, palette.onInactive)
             for (field in secondary) text(field.get(view) as? TextView, palette.onSecondary)
-            if (defaultCover.getBoolean(view)) (cover.get(view) as? ImageView)?.drawable?.let { drawable ->
-                if (coverColors[drawable] != palette.onSecondary) {
-                    drawable.mutate().setTint(palette.onSecondary)
-                    coverColors[drawable] = palette.onSecondary
-                }
-            }
+            tintCover(view, palette)
             (output.get(view) as? ImageView)?.let { icon(it, if (it.isEnabled) palette.onInactive else palette.disabledIcon) }
             for (field in buttons) (field.get(view) as? View)?.let { button ->
                 val color = if (button.isEnabled) palette.onInactive else palette.disabledIcon
@@ -1603,6 +1627,18 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             }
         }
         r.module.deoptimize(attached)
+        val resetCover = media.getDeclaredMethod("resetCoverImg")
+        r.hook("qs-appearance:media-placeholder-cover", resetCover) { chain ->
+            chain.proceed().also {
+                if (r.enabled(key)) {
+                    val view = chain.thisObject as View
+                    tintCover(view, colors(view.context))
+                }
+            }
+        }
+        r.module.deoptimize(resetCover)
+        media.declaredMethods.filter { it.name in setOf("bindCoverImg", "resetButtonEnableState") }
+            .forEach { r.module.deoptimize(it) }
         for (type in listOf(lottie, r.type("com.oplus.systemui.qs.media.OplusQsPlayPauseButton"))) {
             val method = type.getDeclaredMethod("setLottieColorFilter", Int::class.javaPrimitiveType)
             r.hook("qs-appearance:media-lottie:${type.name}", method) { chain ->
@@ -1760,6 +1796,26 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
     }
 
     private fun installMediaShapes() {
+        val normal = r.type("com.oplus.systemui.qs.media.OplusQsNormalMediaPanelView")
+        val transition = normal.getMethod("getTransitionDrawable")
+        val spotlightPath = normal.getDeclaredMethod("updateSpotLightPath", Path::class.java, Any::class.java)
+        r.hook("qs-appearance:media-spotlight-standard-path", spotlightPath) { chain ->
+            if (!r.enabled(key)) return@hook chain.proceed()
+            val view = chain.thisObject as View
+            val bounds = (transition.invoke(view) as Drawable).bounds
+            val left = if (bounds.isEmpty) 0f else bounds.left.toFloat()
+            val top = if (bounds.isEmpty) 0f else bounds.top.toFloat()
+            val width = if (bounds.isEmpty) view.width.toFloat() else bounds.width().toFloat()
+            val height = if (bounds.isEmpty) view.height.toFloat() else bounds.height().toFloat()
+            val path = chain.getArg(0) as Path
+            path.rewind()
+            if (width > 0f && height > 0f) {
+                val radius = QsShapeRules.radius(QsShapeRules.Kind.Media, width, height, view.resources.displayMetrics.density, 1f)
+                path.addRoundRect(left, top, left + width, top + height, radius, radius, Path.Direction.CW)
+            }
+            null
+        }
+        r.module.deoptimize(spotlightPath)
         val holder = r.type("com.oplus.systemui.qs.media.OplusMediaViewPagerAdapter\$OplusMediaViewHolder")
         val item = r.field(holder, "itemView")
         val pair = r.type("kotlin.Pair").getDeclaredConstructor(Any::class.java, Any::class.java)
@@ -1969,6 +2025,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         }
         val detail = r.field(type, "mediaDetail")
         val simple = r.field(type, "mediaSimple")
+        val target = r.field(type, "targetView")
         val launching = r.field(type, "isLaunching")
         val interrupted = r.field(type, "currentAnimValue")
         val container = r.type("com.android.systemui.animation.MediaViewProvider").getDeclaredMethod("getContainer")
@@ -1978,6 +2035,8 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         val transitions = WeakHashMap<Any, Transition>()
         val start = type.getDeclaredMethod("onTransitionAnimationStart", Boolean::class.javaPrimitiveType)
         r.hook("qs-appearance:media-color-start", start) { chain ->
+            // The OEM can settle a scrolling pager on a different holder before prepareExpand.
+            val result = chain.proceed()
             if (r.enabled(key)) {
                 val owner = requireNotNull(chain.thisObject)
                 val root = detail.get(owner)?.let { container.invoke(it) as? View }
@@ -2005,7 +2064,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
                     solidDetailBackground(root, root.background)
                 }
             }
-            chain.proceed()
+            result
         }
         val progress = type.getDeclaredMethod("onTransitionAnimationProgress",
             r.type("com.android.systemui.animation.TransitionAnimator\$State"), Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
@@ -2013,6 +2072,11 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             chain.proceed().also {
                 val value = transitions[chain.thisObject] ?: return@also
                 if (value.surface.mediaOwner.get() !== chain.thisObject) return@also
+                // New firmware fades the entire target with transitionAlpha. Its ordinary alpha
+                // reset cannot keep the sole background visible while the source is suppressed.
+                (target.get(chain.thisObject) as? View)?.let { view ->
+                    if (view.transitionAlpha != 1f) view.transitionAlpha = 1f
+                }
                 val fraction = QsAppearanceRules.mediaDetailFraction(value.start, value.expanding, chain.getArg(1) as Float)
                 value.surface.mediaProgress = fraction
                 value.surface.lastMediaProgress = fraction
@@ -2383,6 +2447,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             }
             val roleColor = when {
                 target.kind == SurfaceKind.Detail -> detailFillColor(view)
+                target.kind == SurfaceKind.ClearAll -> palette.surfaceVariant
                 target.kind == SurfaceKind.Control || target.kind == SurfaceKind.Media -> if (view.isEnabled) palette.inactive else palette.disabled
                 target.kind == SurfaceKind.PrimaryControl -> if (view.isEnabled) palette.active else palette.disabled
                 unavailable -> palette.disabled
