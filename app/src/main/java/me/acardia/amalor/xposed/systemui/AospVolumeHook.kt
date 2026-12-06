@@ -1,12 +1,15 @@
 package me.acardia.amalor.xposed.systemui
 
 import android.app.Dialog
+import android.app.KeyguardManager
 import android.content.res.Resources
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import me.acardia.amalor.NativeFeatureOptions
+import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Ported from ONextBox AospVolumeHooker and callback bridge (GPL-3.0). */
@@ -15,11 +18,36 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
     private val loader = runtime.loader
     private val resourcesByName = mutableMapOf<String, Int>()
     private val motion = AospVolumeMotionHook(runtime)
+    private val sessions = IdentityHashMap<Any, Session>()
 
     fun install() {
         val type = runtime.type("com.oplus.systemui.dagger.DaggerOplusReferenceGlobalRootComponent\$OplusReferenceSysUIComponentImpl")
         val method = type.getDeclaredMethod("volumeDialog").apply { isAccessible = true }
+        val plugin = runtime.type("com.android.systemui.volume.dialog.VolumeDialogPlugin")
+        val init = plugin.getDeclaredMethod("init", Int::class.javaPrimitiveType, runtime.type("com.android.systemui.plugins.VolumeDialog\$Callback"))
+        val destroy = plugin.getDeclaredMethod("destroy")
+        val destroyNative = runtime.module.getInvoker(destroy).setType(XposedInterface.Invoker.Type.ORIGIN)
+        fun bind(native: Any, host: Any): Session = Session(native, { destroyNative.invoke(native) }) {
+            bypass.set(true)
+            try { requireNotNull(method.invoke(host)) } finally { bypass.remove() }
+        }.also { session ->
+            if (runtime.enabled(NativeFeatureOptions.VOLUME_PANEL)) session.installIsolatedScope()
+            synchronized(sessions) { sessions[native] = session }
+        }
+        // Keep a host-owned plugin in Dagger. Only the current generation owns its callbacks.
+        runtime.hook("volume:plugin-init", init) { chain ->
+            val session = synchronized(sessions) { sessions[chain.thisObject] } ?: return@hook chain.proceed()
+            session.start(chain.args.toTypedArray()) { chain.proceed() }
+            null
+        }
+        runtime.hook("volume:plugin-destroy", destroy) { chain ->
+            val session = synchronized(sessions) { sessions.remove(chain.thisObject) } ?: return@hook chain.proceed()
+            session.close()
+            null
+        }
         installCallbacks()
+        runCatching { installMorePanel() }
+            .onFailure { runtime.error("Native volume details binding unavailable", it.cause ?: it) }
         runCatching { installVolumeSurface() }
             .onFailure { runtime.error("Native volume surface binding unavailable", it) }
         runCatching { motion.install() }
@@ -29,10 +57,7 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
             else {
                 val host = requireNotNull(chain.thisObject)
                 val replacement = runCatching {
-                    Session(AospVolumeGraph.create(host)) {
-                        bypass.set(true)
-                        try { requireNotNull(method.invoke(host)) } finally { bypass.remove() }
-                    }.proxy()
+                    AospVolumeGraph.create(host).also { bind(it, host) }
                 }.getOrElse { runtime.info("Native volume unavailable; retaining stock: $it"); null }
                 replacement ?: chain.proceed()
             }
@@ -73,70 +98,114 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         val state = runtime.type("com.android.systemui.plugins.VolumeDialogController\$State")
         val producer = runtime.type("com.android.systemui.volume.dialog.domain.interactor.VolumeDialogCallbacksInteractor\$VolumeDialogEventModelProducer")
         val update = producer.getMethod("onStateChanged", state)
-        if (producer.getMethod("onStateChanged", state, Int::class.javaPrimitiveType!!).declaringClass != callbacks) return
+        val bridges = volumeStateBridgeCallbacks(callbacks, producer, state)
+        if (bridges.isEmpty()) return
         val dispatcher = runtime.type("com.android.systemui.volume.VolumeDialogControllerImpl\$C")
         val callbackMap = dispatcher.getDeclaredField("mCallbackMap").apply { isAccessible = true }
         val copy = state.getMethod("copy")
         val failed = AtomicBoolean()
-        runtime.hook("volume:state", dispatcher.getDeclaredMethod("onStateChanged", state, Int::class.javaPrimitiveType!!)) { chain ->
-            val result = chain.proceed()
-            runCatching {
-                val listeners = callbackMap.get(chain.thisObject) as Map<*, *>
-                val source = chain.getArg(0)
-                if (source != null) {
-                    val targets = listeners.entries.filter { producer.isInstance(it.key) }
-                    if (targets.isNotEmpty()) {
-                        val snapshot = copy.invoke(source)
-                        targets.forEach { entry ->
-                            val target = entry.key
-                            val handler = entry.value as Handler
-                            handler.post {
-                                if (listeners[target] === handler) runCatching { update.invoke(target, snapshot) }
-                                    .onFailure { if (failed.compareAndSet(false, true)) runtime.info("Native volume state delivery failed: $it") }
+        for (bridge in bridges) {
+            val dispatch = dispatcher.getDeclaredMethod(bridge.name, *bridge.parameterTypes)
+            runtime.hook("volume:state:$dispatch", dispatch) { chain ->
+                val result = chain.proceed()
+                runCatching {
+                    val listeners = callbackMap.get(chain.thisObject) as Map<*, *>
+                    val source = chain.getArg(0)
+                    if (source != null) {
+                        val targets = listeners.entries.filter { producer.isInstance(it.key) }
+                        if (targets.isNotEmpty()) {
+                            val snapshot = copy.invoke(source)
+                            targets.forEach { entry ->
+                                val target = entry.key
+                                val handler = entry.value as Handler
+                                handler.post {
+                                    if (listeners[target] === handler) runCatching { update.invoke(target, snapshot) }
+                                        .onFailure { if (failed.compareAndSet(false, true)) runtime.info("Native volume state delivery failed: $it") }
+                                }
                             }
                         }
                     }
-                }
-            }.onFailure { if (failed.compareAndSet(false, true)) runtime.info("Native volume state delivery failed: $it") }
-            result
+                }.onFailure { if (failed.compareAndSet(false, true)) runtime.info("Native volume state delivery failed: $it") }
+                result
+            }
         }
     }
 
-    private inner class Session(private val native: Any, private val stockFactory: () -> Any) {
+    private fun installMorePanel() {
+        val state = runtime.type("com.android.systemui.volume.panel.domain.interactor.VolumePanelGlobalStateInteractor")
+        // Older firmware has no SceneContainer gate and already opens the normal panel.
+        val deviceEntry = try { runtime.field(state, "deviceEntryInteractor") }
+            catch (_: NoSuchFieldException) { return }
+        val isEntered = deviceEntry.type.getMethod("isDeviceEntered")
+        val getValue = isEntered.returnType.getMethod("getValue")
+        val repository = runtime.field(state, "repository")
+        val function = runtime.type("kotlin.jvm.functions.Function1")
+        val update = repository.type.getMethod("updateVolumePanelState", function)
+        val copy = runtime.type("com.android.systemui.volume.panel.shared.model.VolumePanelGlobalState")
+            .getMethod("copy", Boolean::class.javaPrimitiveType)
+        val show = Proxy.newProxyInstance(loader, arrayOf(function)) { proxy, method, args ->
+            when (method.name) {
+                "invoke" -> copy.invoke(args?.get(0), true)
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.getOrNull(0)
+                else -> "Amalor volume panel visibility update"
+            }
+        }
+        val listener = runtime.type("com.android.systemui.volume.dialog.settings.ui.binder.VolumeDialogSettingsButtonViewBinder\$bind\$4")
+        val binder = runtime.field(listener, "this\$0")
+        val model = runtime.field(binder.type, "viewModel")
+        val settings = runtime.field(model.type, "interactor")
+        val panel = runtime.field(settings.type, "volumePanelGlobalStateInteractor")
+        val click = listener.getDeclaredMethod("onClick", View::class.java)
+        runtime.hook("volume:more-panel", click) { chain ->
+            chain.proceed().also {
+                if (!runtime.enabled(NativeFeatureOptions.VOLUME_PANEL)) return@also
+                if (synchronized(sessions) { sessions.isEmpty() }) return@also
+                val view = chain.getArg(0) as View
+                val keyguard = view.context.getSystemService(KeyguardManager::class.java) ?: return@also
+                if (keyguard.isKeyguardLocked || keyguard.isDeviceLocked) return@also
+                runCatching {
+                    val buttonModel = model.get(binder.get(chain.thisObject))
+                    val interactor = panel.get(settings.get(buttonModel))
+                    val entered = isEntered.invoke(deviceEntry.get(interactor))
+                    // The ColorOS shade can leave the AOSP scene unset even after unlock.
+                    // Publish the same request; VolumeNavigator still handles keyguard and the dialog lifecycle.
+                    if (getValue.invoke(entered) == false) update.invoke(repository.get(interactor), show)
+                }.onFailure { runtime.error("Native volume details could not open", it.cause ?: it) }
+            }
+        }
+        runtime.module.deoptimize(click)
+    }
+
+    private inner class Session(private val native: Any,
+        private val destroyNative: () -> Unit, private val stockFactory: () -> Any) {
         private val dialogType = runtime.type("com.android.systemui.plugins.VolumeDialog")
         private val main = Handler(Looper.getMainLooper())
         private var stock: Any? = null
         private var failed = false
         private var destroyed = false
-        private var initialized = false
         private var initArgs: Array<out Any?>? = null
         private var ownedScope: Any? = null
+        private var originalScope: Any? = null
 
-        fun proxy(): Any {
-            installIsolatedScope()
-            return Proxy.newProxyInstance(loader, arrayOf(dialogType)) { proxy, method, args ->
-                when (method.name) {
-                    "toString" -> "Amalor Native Volume"
-                    "hashCode" -> System.identityHashCode(proxy)
-                    "equals" -> proxy === args?.getOrNull(0)
-                    "init" -> {
-                        if (!destroyed && !initialized) {
-                            initialized = true
-                            initArgs = args ?: emptyArray()
-                            try { method.invoke(stock ?: native, *initArgs!!) }
-                            catch (error: Exception) { fallback(error) }
-                        }
-                        null
-                    }
-                    "destroy" -> {
-                        destroyed = true
-                        runCatching { dialogType.getMethod("destroy").invoke(stock ?: native) }
-                        cancelScope()
-                        null
-                    }
-                    else -> method.invoke(stock ?: native, *(args ?: emptyArray()))
-                }
-            }
+        fun start(args: Array<out Any?>, startNative: () -> Unit) {
+            if (destroyed || initArgs != null) return
+            initArgs = args
+            if (ownedScope == null) startStock() else try { startNative() } catch (error: Exception) { fallback(error) }
+        }
+
+        private fun startStock() {
+            stock = stockFactory()
+            initArgs?.let { dialogType.methods.single { it.name == "init" }.invoke(stock, *it) }
+        }
+
+        fun close() {
+            destroyed = true
+            main.removeCallbacksAndMessages(null)
+            try {
+                if (stock != null) dialogType.getMethod("destroy").invoke(stock)
+                else if (initArgs != null) destroyNative()
+            } finally { cancelScope() }
         }
 
         private fun fallback(error: Throwable) {
@@ -144,19 +213,17 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
             if (failed || destroyed) return
             failed = true
             runtime.info("Native volume failed; restoring stock: $error")
-            runCatching { dialogType.getMethod("destroy").invoke(native) }
+            runCatching { destroyNative() }
             cancelScope()
-            runCatching {
-                stock = stockFactory()
-                initArgs?.let { dialogType.methods.single { it.name == "init" }.invoke(stock, *it) }
-            }.onFailure { runtime.info("Stock volume restoration failed: $it") }
+            runCatching(::startStock).onFailure { runtime.info("Stock volume restoration failed: $it") }
         }
 
-        private fun installIsolatedScope() {
+        fun installIsolatedScope() {
             val scopeType = runtime.type("kotlinx.coroutines.CoroutineScope")
             val contextType = runtime.type("kotlin.coroutines.CoroutineContext")
             val functionType = runtime.type("kotlin.jvm.functions.Function2")
             val original = AospVolumeGraph.field(native, "applicationCoroutineScope")
+            originalScope = original
             val originalContext = scopeType.getMethod("getCoroutineContext").invoke(original)
             val callback = Proxy.newProxyInstance(loader, arrayOf(functionType)) { proxy, method, args ->
                 when (method.name) {
@@ -186,8 +253,19 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
                         .getMethod("cancel", runtime.type("kotlinx.coroutines.CoroutineScope"), java.util.concurrent.CancellationException::class.java)
                         .invoke(null, it, null)
                 }
+                native.javaClass.getDeclaredField("applicationCoroutineScope").apply { isAccessible = true }.set(native, originalScope)
             }
             ownedScope = null
         }
     }
 }
+
+/** ColorOS dispatches stream changes to OEM overloads whose default is a no-op for the AOSP producer. */
+internal fun volumeStateBridgeCallbacks(callbacks: Class<*>, producer: Class<*>, state: Class<*>) =
+    callbacks.declaredMethods.filter { method ->
+        val params = method.parameterTypes
+        method.name == "onStateChanged" && method.isDefault && method.returnType == Void.TYPE &&
+            (params.size == 2 || params.size == 3 && params[2] == Boolean::class.javaPrimitiveType) &&
+            params[0] == state && params[1] == Int::class.javaPrimitiveType &&
+            producer.getMethod(method.name, *params).declaringClass == callbacks
+    }
