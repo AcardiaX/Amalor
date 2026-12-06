@@ -26,9 +26,7 @@ import me.acardia.amalor.ui.component.BaseWidget
 import me.acardia.amalor.ui.component.SelectionDialog
 import me.acardia.amalor.ui.component.SwitchWidget
 import me.acardia.amalor.ui.component.ExpandableContent
-import me.acardia.amalor.ui.component.rememberExpandableItemShape
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.res.painterResource
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -39,6 +37,8 @@ fun NetworkTypeIconScreen(
     checked: Boolean,
     bold: Boolean,
     font: Int,
+    onLeft: Boolean,
+    onLeftChange: (Boolean) -> Unit,
     onBoldChange: (Boolean) -> Unit,
     onFontChange: (Int) -> Unit,
     onBack: () -> Unit,
@@ -47,10 +47,7 @@ fun NetworkTypeIconScreen(
 ) {
     var showRestartDialog by remember { mutableStateOf(false) }
     var fontMenuExpanded by remember { mutableStateOf(false) }
-    val fontStyleInteractionSource = remember { MutableInteractionSource() }
-    val fontStylePressed by fontStyleInteractionSource.collectIsPressedAsState()
     val boldEnabled = enabled && NetworkTypeOptions.canUseBold(if (checked) 1 else 0, font)
-    val fontStyleShape = rememberExpandableItemShape(boldEnabled, fontStylePressed)
     LaunchedEffect(checked, enabled) {
         if (!checked || !enabled) fontMenuExpanded = false
     }
@@ -92,14 +89,23 @@ fun NetworkTypeIconScreen(
                 onCheckedChange, Modifier.fillMaxWidth().padding(16.dp))
             ExpandableConfigSection(visible = checked, title = stringResource(R.string.config_network_type_options)) {
                 item { shape ->
+                    SwitchWidget(
+                        title = stringResource(R.string.config_network_type_on_left),
+                        description = stringResource(R.string.config_network_type_on_left_desc),
+                        shape = shape,
+                        icon = painterResource(R.drawable.ic_on_left),
+                        enabled = enabled && checked,
+                        checked = onLeft,
+                        onCheckedChange = onLeftChange,
+                    )
+                }
+                item { shape ->
                     BaseWidget(
                         title = stringResource(R.string.config_font_style),
                         description = fontOptions[font],
-                        shape = fontStyleShape,
-                        pressedShape = fontStyleShape,
-                        interactionSource = fontStyleInteractionSource,
+                        shape = shape,
                         enabled = enabled && checked,
-                        icon = androidx.compose.ui.res.painterResource(R.drawable.ic_custom_font),
+                        icon = painterResource(R.drawable.ic_custom_font),
                         onClick = { fontMenuExpanded = true },
                     )
                 }

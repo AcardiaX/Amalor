@@ -3,6 +3,7 @@ package me.acardia.amalor.xposed.systemui
 import android.content.Context
 import io.github.libxposed.api.XposedModule
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.NetworkTypeOptions
 
 /** Native SystemUI adapters ported from ONextBox (GPL-3.0). */
 class NativeFeatureHooks(module: XposedModule, loader: ClassLoader) {
@@ -27,6 +28,8 @@ class NativeFeatureHooks(module: XposedModule, loader: ClassLoader) {
         runtime.install(NativeFeatureOptions.FLASHLIGHT_PANEL) { AospFlashlightHook(runtime).install() }
         runtime.install(NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE) { QsTileAppearanceHook(runtime).install() }
         runtime.install(NativeFeatureOptions.HIDE_NON_DATA_SIM) { dataSimSignal.install() }
+        if (NetworkTypeOptions.isActive(runtime.preferences.getInt(NetworkTypeOptions.MODE, 0)))
+            runtime.install(NativeFeatureOptions.NETWORK_TYPE_ON_LEFT) { NetworkTypePositionHook(runtime).install() }
     }
 
 

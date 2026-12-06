@@ -135,6 +135,8 @@
     <string name="config_enable_modification">Enable modification</string>
     <string name="config_network_type_options">Settings</string>
     <string name="config_show_separately">Separate display</string>
+    <string name="config_network_type_on_left">Show on the left</string>
+    <string name="config_network_type_on_left_desc">Show the network type to the left of the signal bars</string>
     <string name="config_show_separately_desc">Move the signal type to the right of the signal</string>
     <string name="config_bold_style">Use bold style</string>
     <string name="config_bold_style_desc">Change the font weight to Bold</string>

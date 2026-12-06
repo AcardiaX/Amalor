@@ -136,6 +136,8 @@
     <string name="config_enable_modification">Включить изменение</string>
     <string name="config_network_type_options">Настройки</string>
     <string name="config_show_separately">Показывать отдельно</string>
+    <string name="config_network_type_on_left">Показывать слева</string>
+    <string name="config_network_type_on_left_desc">Тип сети слева от индикатора сигнала</string>
     <string name="config_show_separately_desc">Переместить тип сети вправо от сигнала</string>
     <string name="config_bold_style">Использовать жирный стиль</string>
     <string name="config_bold_style_desc">Изменить толщину шрифта на Bold</string>

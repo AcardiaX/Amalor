@@ -553,6 +553,11 @@ fun AmalorApp(
                     checked = statusBarMode != 0,
                     bold = networkBold,
                     font = networkFont,
+                    onLeft = nativeFeatures[NativeFeatureOptions.NETWORK_TYPE_ON_LEFT] == true,
+                    onLeftChange = { value ->
+                        if (saveNetworkOption { putBoolean(NativeFeatureOptions.NETWORK_TYPE_ON_LEFT, value) })
+                            nativeFeatures = nativeFeatures + (NativeFeatureOptions.NETWORK_TYPE_ON_LEFT to value)
+                    },
                     onBoldChange = { value ->
                         if (saveNetworkOption { putBoolean(NetworkTypeOptions.BOLD, value) }) networkBold = value
                     },

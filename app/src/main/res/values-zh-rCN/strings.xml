@@ -163,6 +163,8 @@
     <string name="config_enable_modification">启用修改</string>
     <string name="config_network_type_options">配置</string>
     <string name="config_show_separately">独立显示</string>
+    <string name="config_network_type_on_left">左侧显示</string>
+    <string name="config_network_type_on_left_desc">网络类型显示在信号左侧</string>
     <string name="config_show_separately_desc">将信号类型移至信号右侧</string>
     <string name="config_bold_style">使用粗体样式</string>
     <string name="config_bold_style_desc">将字体字重改为 Bold</string>
