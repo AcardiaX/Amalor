@@ -14,6 +14,16 @@ internal object NotificationAppearanceRules {
     fun materialDisplayState(state: Int?): Boolean = state == null || state == Display.STATE_ON ||
         state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND
 
+    fun opaqueCard(onKeyguard: Boolean, statusBarState: Int?, inHeadsUpWindow: Boolean): Boolean =
+        onKeyguard || statusBarState == 1 || statusBarState == 2 || inHeadsUpWindow
+
+    /** Keep the readable part of the stack solid; retain the native fade at its very end. */
+    fun stackFade(alpha: Float): Float = if (alpha > 0f && alpha < 1f) (alpha * 4f).coerceAtMost(1f) else alpha
+
+    /** Keep the combined source-over opacity equal to one card as its snapshot fades in or out. */
+    fun liveCardShare(fillAlpha: Int, snapshotShare: Float): Float = if (snapshotShare >= 1f) 0f
+        else (1f - snapshotShare) / (1f - fillAlpha / 255f * snapshotShare)
+
     /** Select the runtime ABI: optimized OEM builds can retain only the generic View bridge. */
     fun materialMethod(methods: Array<Method>, name: String, context: Class<*>, view: Class<*>, row: Class<*>): Method? =
         methods.asSequence().filter { method ->
