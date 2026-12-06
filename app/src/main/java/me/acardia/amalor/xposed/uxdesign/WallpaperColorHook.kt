@@ -8,7 +8,7 @@ import me.acardia.amalor.xposed.systemui.NativeFeatures
 import org.xmlpull.v1.XmlSerializer
 import java.io.File
 
-/** UxDesign 17.0.15: replace COUI wallpaper XML roles, leaving normal Monet/picker inputs intact. */
+/** Replace the COUI wallpaper XML roles, leaving normal Monet/picker inputs intact. */
 class WallpaperColorHook(module: XposedModule, loader: ClassLoader) {
     private val r = NativeFeatures(module, loader)
     private val bindings = WallpaperColorBindings()
@@ -18,9 +18,16 @@ class WallpaperColorHook(module: XposedModule, loader: ClassLoader) {
     fun install() {
         val converter = r.type("com.oplus.uxdesign.uxcolor.util.p")
         val copy = converter.getDeclaredMethod("a", Context::class.java, List::class.java, ArrayList::class.java)
-        // These two classes are obfuscated. Validate the full 17.0.15 writer/name contract first.
-        val writer = r.type("ua.f")
-        val names = r.type("ua.e")
+        // In 17.0.20 ua.e still exists but belongs to the icon picker. Identify the XML writer first.
+        val (writer, pickerName, body) = listOf("ta" to "oa.i", "ua" to "pa.i").firstNotNullOfOrNull { (prefix, picker) ->
+            try {
+                val candidate = r.type("$prefix.f")
+                val writeBody = candidate.getDeclaredMethod("b", XmlSerializer::class.java, ArrayList::class.java, Boolean::class.javaPrimitiveType)
+                Triple(candidate, picker, writeBody)
+            } catch (_: ReflectiveOperationException) { null }
+        } ?: throw NoSuchMethodException("No supported COUI wallpaper XML writer (ta.f or ua.f)")
+        val names = r.type("${writer.packageName}.e")
+        val picker = r.type(pickerName)
         val namesInstance = names.getDeclaredField("INSTANCE").get(null)
         val families = names.getDeclaredMethod("d").invoke(namesInstance) as Array<*>
         val suffixes = names.getDeclaredMethod("h").invoke(namesInstance) as Array<*>
@@ -37,7 +44,6 @@ class WallpaperColorHook(module: XposedModule, loader: ClassLoader) {
         val sharedNames = (0..2).map { slot -> listOf(sharedName.invoke(namesInstance, slot, true) as String,
             sharedName.invoke(namesInstance, slot, false) as String) }
         val save = writer.getDeclaredMethod("d", ArrayList::class.java, Int::class.javaPrimitiveType)
-        val body = writer.getDeclaredMethod("b", XmlSerializer::class.java, ArrayList::class.java, Boolean::class.javaPrimitiveType)
         val file = writer.getDeclaredMethod("c", File::class.java, ArrayList::class.java, Boolean::class.javaPrimitiveType)
         check(copy.returnType == Void.TYPE && body.returnType == Void.TYPE && save.returnType == Boolean::class.javaPrimitiveType)
 
@@ -95,7 +101,7 @@ class WallpaperColorHook(module: XposedModule, loader: ClassLoader) {
         r.module.deoptimize(file)
         r.module.deoptimize(save)
         // Both UI selection and provider/wallpaper-update flows call the same converter and writer.
-        r.type("pa.i").declaredMethods.forEach { r.module.deoptimize(it) }
+        picker.declaredMethods.forEach { r.module.deoptimize(it) }
         r.type("com.oplus.uxdesign.uxcolor.UxColorSettingProvider").declaredMethods.forEach { r.module.deoptimize(it) }
     }
 
