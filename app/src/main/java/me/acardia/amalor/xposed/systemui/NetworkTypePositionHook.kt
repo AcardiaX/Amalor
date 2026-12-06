@@ -5,9 +5,13 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import me.acardia.amalor.xposed.HotReload
+import java.util.WeakHashMap
 
 /** BigType placement adapted from ONextBox LargeNetworkPositionHooker (GPL-3.0). */
 internal class NetworkTypePositionHook(private val r: NativeFeatures) {
+    private val originalLayouts = WeakHashMap<ViewGroup, IntArray>()
+
     fun install() {
         val prefix = "com.oplus.systemui.statusbar.pipeline.mobile.ui.view."
         for (name in listOf("BigTypeStatusBarMobileViewBinder", "BigTypeStatusBarMobileViewBinderLegacy")) {
@@ -20,11 +24,14 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
         }
         r.type("com.oplus.systemui.statusbar.pipeline.OplusMobileSignalExImpl").declaredMethods
             .filter { it.name == "inflateMobileView" }.forEach { r.module.deoptimize(it) }
+        HotReload.save("networkPosition.views") { originalLayouts.keys.toTypedArray() }
+        HotReload.onRetire { originalLayouts.forEach { (root, original) -> positionView(root, original) } }
+        (HotReload.previous("networkPosition.views") as? Array<*>)?.filterIsInstance<ViewGroup>()?.forEach { positionView(it) }
         installStacked()
     }
 
     @SuppressLint("DiscouragedApi")
-    private fun positionView(root: ViewGroup) {
+    private fun positionView(root: ViewGroup, restore: IntArray? = null) {
         fun find(name: String) = root.findViewById<View>(root.resources.getIdentifier(name, "id", "com.android.systemui"))
         val text = find("mobile_type_text")
         if (text == null) {
@@ -36,10 +43,11 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
             val from = parent.indexOfChild(group)
             val signalIndex = parent.indexOfChild(signal)
             val rtl = root.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            if ((from < signalIndex) == !rtl) return
+            if (restore == null && (from < signalIndex) == !rtl) return
+            if (restore == null) originalLayouts.putIfAbsent(root, intArrayOf(from))
             val params = group.layoutParams
             parent.removeView(group)
-            val to = parent.indexOfChild(signal) + if (rtl) 1 else 0
+            val to = restore?.first() ?: (parent.indexOfChild(signal) + if (rtl) 1 else 0)
             parent.addView(group, to.coerceIn(0, parent.childCount), params)
             return
         }
@@ -53,7 +61,7 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
         if (!views.all { paramsClass.isInstance(it.layoutParams) }) return
         val edges = listOf("startToStart", "startToEnd", "endToStart", "endToEnd").map(paramsClass::getField)
         val before = IntArray(12) { edges[it % 4].getInt(views[it / 4].layoutParams) }
-        val after = intArrayOf(
+        val after = restore ?: intArrayOf(
             0, -1, text.id, -1,
             -1, roaming.id, signal.id, -1,
             -1, text.id, -1, 0,
@@ -65,6 +73,7 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
             view.layoutParams = params // Resolve start/end constraints even on an already attached view.
         }
         try { apply(after) } catch (error: ReflectiveOperationException) { apply(before); throw error }
+        if (restore == null) originalLayouts.putIfAbsent(root, before)
     }
 
     private fun installStacked() {
@@ -76,7 +85,8 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
         val alignment = r.type("androidx.compose.ui.Alignment").getField("Companion").get(null)
         val bottom = alignment.javaClass.getMethod("getBottom").invoke(alignment)
         // A zero-gap Start row has the same geometry but is distinct from the stock measure policy.
-        val leftPolicy = run {
+        // Only host objects enter the Compose tree and survive a module hot reload.
+        val leftPolicy = HotReload.previous("networkPosition.policy")?.takeIf(policy::isInstance) ?: run {
             val start = arrangement.getMethod("spacedBy-0680j_4", Float::class.javaPrimitiveType)
                 .invoke(arrangement.getField("INSTANCE").get(null), 0f)
             policy.getDeclaredConstructor(horizontal, vertical).newInstance(start, bottom)
@@ -106,6 +116,7 @@ internal class NetworkTypePositionHook(private val r: NativeFeatures) {
             pending.set(chain.getArg(1))
             try { chain.proceed() } finally { if (previous == null) pending.remove() else pending.set(previous) }
         }
+        HotReload.save("networkPosition.policy") { leftPolicy }
         listOf(content, rowPolicy, positions).forEach { r.module.deoptimize(it) }
         r.type(layout + "RowColumnMeasurePolicyKt").declaredMethods.filter { it.name == "measure" }.forEach { r.module.deoptimize(it) }
     }

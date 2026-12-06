@@ -7,6 +7,7 @@ import io.github.libxposed.api.XposedModule
 import me.acardia.amalor.LauncherIconOptions
 import me.acardia.amalor.NetworkTypeOptions
 import me.acardia.amalor.xposed.HookLog
+import me.acardia.amalor.xposed.HotReload
 import me.acardia.amalor.xposed.CachedBooleanPreferences
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -40,14 +41,14 @@ internal class LauncherIconRuntime(val module: XposedModule, val loader: ClassLo
     fun install(name: String, key: String, action: () -> Unit) {
         if (!enabled(key) || name in installed) return
         runCatching(action).onSuccess { installed += name; info("Installed $name") }
-            .onFailure { failure(name, it) }
+            .onFailure { HotReload.installFailed(it); failure(name, it) }
     }
 
     fun hook(key: String, target: Method, action: (XposedInterface.Chain) -> Any?) {
         if (key in installed) return
         module.hook(target).setId("amalor-launcher-icons:$key")
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept(XposedInterface.Hooker(action))
+            .intercept { chain -> if (HotReload.retired) chain.proceed() else action(chain) }
         installed += key
         runCatching { module.deoptimize(target) }
     }

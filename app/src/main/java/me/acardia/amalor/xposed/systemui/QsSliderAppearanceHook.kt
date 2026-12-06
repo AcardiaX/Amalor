@@ -100,6 +100,7 @@ internal class QsSliderAppearanceHook(private val r: NativeFeatures,
             nativePadding.setFloat(view, state.nativePadding)
             ensureSize.invoke(view)
         }
+        me.acardia.amalor.xposed.HotReload.onRetire { states.toMap().forEach { (view, state) -> restore(view, state) } }
         fun positionIcon(view: View, state: State, icon: View, centerY: Float) {
             val parent = icon.parent as? View ?: return
             if (icon.width <= 0 || icon.height <= 0) return

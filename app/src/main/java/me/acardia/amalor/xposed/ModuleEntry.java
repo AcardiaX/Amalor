@@ -5,6 +5,9 @@ import android.app.Instrumentation;
 import android.util.Log;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface;
@@ -25,7 +28,10 @@ import me.acardia.amalor.xposed.framework.ScreenOffVolumeTrackHook;
 
 /** Xposed entry point: dispatch by target package, keep feature state in its own hook. */
 public final class ModuleEntry extends XposedModule {
+    private static final String SYSTEM_FRAMEWORK = "system";
+    private final Map<String, ClassLoader> targets = new HashMap<>();
     private volatile boolean systemServer;
+    private ScreenOffVolumeTrackHook volumeTracks;
     private boolean launcherBootstrapHooked;
     private boolean launcherApplicationCreated;
     private boolean launcherInstalled;
@@ -53,28 +59,77 @@ public final class ModuleEntry extends XposedModule {
     }
 
     @Override
-    public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
+    public synchronized void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
         if (systemServer) return;
-        if ("com.android.launcher".equals(param.getPackageName()) && param.isFirstPackage() &&
-                "com.android.launcher".equals(Application.getProcessName())) deferLauncherInstall();
-        if ("com.android.systemui".equals(param.getPackageName())) install(param.getClassLoader());
-        if (WeTypeOptions.PACKAGE_NAME.equals(param.getPackageName()) && param.isFirstPackage()) installWeType();
-        if (WallpaperColorOptions.PACKAGE_NAME.equals(param.getPackageName()) && param.isFirstPackage()) installWallpaperColors(param.getClassLoader());
-        AppThemeTarget target = AppThemeTarget.forPackage(param.getPackageName());
-        if (target != null && param.isFirstPackage()) installAppTheme(param.getClassLoader(), target);
+        String pkg = param.getPackageName();
+        if (!param.isFirstPackage() && !"com.android.systemui".equals(pkg)) return;
+        if ("com.android.launcher".equals(pkg) && !pkg.equals(Application.getProcessName())) return;
+        dispatch(pkg, param.getClassLoader(), false);
     }
 
-    @Override
-    public synchronized void onSystemServerStarting(SystemServerStartingParam param) {
-        if (systemServer) return;
+    private void dispatch(String pkg, ClassLoader loader, boolean reload) {
+        if ("com.android.launcher".equals(pkg)) {
+            if (reload) { launcherApplicationCreated = true; installLauncher(loader); }
+            else deferLauncherInstall();
+        } else if ("com.android.systemui".equals(pkg)) install(loader);
+        else if (WeTypeOptions.PACKAGE_NAME.equals(pkg)) installWeType();
+        else if (WallpaperColorOptions.PACKAGE_NAME.equals(pkg)) installWallpaperColors(loader);
+        else {
+            AppThemeTarget target = AppThemeTarget.forPackage(pkg);
+            if (target == null) return;
+            installAppTheme(loader, target);
+        }
+        targets.put(pkg, loader);
+    }
+
+    @Override public synchronized void onSystemServerStarting(SystemServerStartingParam param) {
+        if (!systemServer) installSystemFramework(param.getClassLoader());
+    }
+
+    private void installSystemFramework(ClassLoader loader) {
         systemServer = true;
+        targets.put(SYSTEM_FRAMEWORK, loader);
         try {
             HookLog.initialize(this);
-            new ScreenOffVolumeTrackHook(this, param.getClassLoader()).install();
+            volumeTracks = new ScreenOffVolumeTrackHook(this, loader);
+            volumeTracks.install();
             HookLog.write(this, Log.INFO, "Amalor", "Installed screen-off volume key policy");
         } catch (Throwable error) {
             log(Log.ERROR, "Amalor", "Screen-off volume key hook unavailable", error);
+            HotReload.installFailed(error);
         }
+    }
+
+    @Override public boolean onHotReloading(HotReloadingParam param) {
+        return HotReload.onMain(() -> {
+            synchronized (this) {
+                if (targets.isEmpty() || (targets.containsKey("com.android.launcher") && !launcherApplicationCreated)) return false;
+                BooleanSupplier save = () -> HotReload.prepare(state -> param.setSavedInstanceState(
+                        new Object[]{systemServer ? SYSTEM_FRAMEWORK : Application.getProcessName(), new HashMap<>(targets), state}));
+                return volumeTracks == null ? save.getAsBoolean() : volumeTracks.prepareReload(save);
+            }
+        });
+    }
+
+    @Override public void onHotReloaded(HotReloadedParam param) {
+        Object[] record = (Object[]) param.getSavedInstanceState();
+        String target = param.isSystemServer() ? SYSTEM_FRAMEWORK : param.getProcessName();
+        if (record == null || record.length != 3 || !target.equals(record[0]) || !(record[1] instanceof Map<?, ?> routes) ||
+                routes.containsKey(SYSTEM_FRAMEWORK) != param.isSystemServer() ||
+                (param.isSystemServer() && (routes.size() != 1 || !(routes.get(SYSTEM_FRAMEWORK) instanceof ClassLoader))))
+            throw new IllegalStateException("Invalid Amalor reload target");
+        HotReload.onMain(() -> {
+            synchronized (this) {
+                // Cold-start callbacks are not replayed. Use the host loaders (including AppComponentFactory's).
+                param.getOldHookHandles().forEach(XposedInterface.HookHandle::unhook);
+                HotReload.restore((Map<?, ?>) record[2], () -> {
+                    if (param.isSystemServer()) installSystemFramework((ClassLoader) routes.get(SYSTEM_FRAMEWORK));
+                    else routes.forEach((pkg, loader) -> dispatch((String) pkg, (ClassLoader) loader, true));
+                });
+                Log.i("Amalor", "Hot reload completed: " + param.getProcessName());
+            }
+            return null;
+        });
     }
 
     private synchronized void installAppTheme(ClassLoader loader, AppThemeTarget target) {
@@ -87,6 +142,7 @@ public final class ModuleEntry extends XposedModule {
             HookLog.write(this, Log.INFO, "Amalor", "Installed app-defined theme hook: " + target.getPackageName());
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "App-defined theme hook unavailable: " + target.getPackageName(), error);
+            HotReload.installFailed(error);
         }
     }
 
@@ -100,6 +156,7 @@ public final class ModuleEntry extends XposedModule {
             HookLog.write(this, Log.INFO, "Amalor", "Installed COUI wallpaper ColorSpec 2025 XML hook");
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "COUI wallpaper ColorSpec 2025 XML hook unavailable", error);
+            HotReload.installFailed(error);
         }
     }
 
@@ -113,6 +170,7 @@ public final class ModuleEntry extends XposedModule {
             HookLog.write(this, Log.INFO, "Amalor", "Installed WeType keyboard system font hook");
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "WeType keyboard system font hook unavailable", error);
+            HotReload.installFailed(error);
         }
     }
 
@@ -149,6 +207,7 @@ public final class ModuleEntry extends XposedModule {
     private synchronized void onLauncherApplicationCreated(Application app) {
         if (launcherApplicationCreated) return;
         launcherApplicationCreated = true;
+        targets.put("com.android.launcher", app.getClassLoader());
         installLauncher(app.getClassLoader());
     }
 
@@ -161,18 +220,21 @@ public final class ModuleEntry extends XposedModule {
             HookLog.write(this, Log.INFO, "Amalor", "installed launcher landing page hook");
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "launcher landing page hook failed", error);
+            HotReload.installFailed(error);
         }
         try {
             if (launcherIcons == null) launcherIcons = new me.acardia.amalor.xposed.launcher.LauncherIconHooks(this, loader);
             launcherIcons.install();
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "launcher icon hooks unavailable", error);
+            HotReload.installFailed(error);
         }
         try {
             if (launcherHomePrediction == null) launcherHomePrediction = new me.acardia.amalor.xposed.launcher.LauncherHomePredictionHook(this, loader);
             launcherHomePrediction.install();
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "launcher predictive back hook unavailable", error);
+            HotReload.installFailed(error);
         }
     }
 
@@ -186,6 +248,7 @@ public final class ModuleEntry extends XposedModule {
             nativeFeatures.install();
         } catch (Throwable error) {
             HookLog.write(this, Log.ERROR, "Amalor", "native feature settings unavailable", error);
+            HotReload.installFailed(error);
         }
         if (!packageUpdateInstalled) {
             try {
@@ -194,6 +257,7 @@ public final class ModuleEntry extends XposedModule {
                 HookLog.write(this, Log.INFO, "Amalor", "installed package update appearance hook");
             } catch (Throwable error) {
                 HookLog.write(this, Log.ERROR, "Amalor", "package update appearance hook failed", error);
+                HotReload.installFailed(error);
             }
         }
         if (!statusBarMarginInstalled) {
@@ -203,6 +267,7 @@ public final class ModuleEntry extends XposedModule {
                 HookLog.write(this, Log.INFO, "Amalor", "installed status-bar side margin hook");
             } catch (Throwable error) {
                 HookLog.write(this, Log.ERROR, "Amalor", "status-bar side margin hook failed", error);
+                HotReload.installFailed(error);
             }
         }
         if (!clipBrightnessInstalled) {
@@ -211,6 +276,7 @@ public final class ModuleEntry extends XposedModule {
                 clipBrightnessInstalled = true;
             } catch (Throwable error) {
                 HookLog.write(this, Log.ERROR, "Amalor", "ClipBrightnessView hook failed", error);
+                HotReload.installFailed(error);
             }
         }
         if (!tileAnimationInstalled) {
@@ -219,6 +285,7 @@ public final class ModuleEntry extends XposedModule {
                 tileAnimationInstalled = true;
             } catch (Throwable error) {
                 HookLog.write(this, Log.ERROR, "Amalor", "tile animation hook failed", error);
+                HotReload.installFailed(error);
             }
         }
         if (!oplusBatteryInstalled) {
@@ -228,6 +295,7 @@ public final class ModuleEntry extends XposedModule {
                 HookLog.write(this, Log.INFO, "Amalor", "installed Oplus horizontal battery body fill hook");
             } catch (Throwable error) {
                 HookLog.write(this, Log.ERROR, "Amalor", "Oplus horizontal battery body fill hook failed", error);
+                HotReload.installFailed(error);
             }
         }
     }

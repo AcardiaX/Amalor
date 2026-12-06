@@ -15,7 +15,7 @@ internal class CachedBooleanPreferences(private val preferences: SharedPreferenc
         else values.computeIfPresent(key) { _, _ -> prefs.getBoolean(key, false) }
     }
 
-    init { preferences.registerOnSharedPreferenceChangeListener(listener) }
+    init { HotReload.listen(preferences, listener) }
 
     fun get(key: String): Boolean = values[key] ?: values.computeIfAbsent(key) { preferences.getBoolean(it, false) }
 }

@@ -14,6 +14,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MotionScheme
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -161,6 +162,7 @@ internal class QsShapeMotion(private val r: NativeFeatures) {
     }
 
     fun install() {
+        HotReload.onRetire { synchronized(bindings) { bindings.keys.toList() }.forEach(::restore) }
         r.hook("qs-appearance:standard-path-provider", setProvider) { chain ->
             val binding = synchronized(bindings) { bindings[chain.thisObject as Drawable] }
             if (!enabled() || binding == null) return@hook chain.proceed()

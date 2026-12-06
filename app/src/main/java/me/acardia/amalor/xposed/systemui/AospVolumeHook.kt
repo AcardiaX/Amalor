@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
 import java.util.IdentityHashMap
@@ -27,7 +28,7 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         val init = plugin.getDeclaredMethod("init", Int::class.javaPrimitiveType, runtime.type("com.android.systemui.plugins.VolumeDialog\$Callback"))
         val destroy = plugin.getDeclaredMethod("destroy")
         val destroyNative = runtime.module.getInvoker(destroy).setType(XposedInterface.Invoker.Type.ORIGIN)
-        fun bind(native: Any, host: Any): Session = Session(native, { destroyNative.invoke(native) }) {
+        fun bind(native: Any, host: Any): Session = Session(native, host, { destroyNative.invoke(native) }) {
             bypass.set(true)
             try { requireNotNull(method.invoke(host)) } finally { bypass.remove() }
         }.also { session ->
@@ -45,6 +46,8 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
             session.close()
             null
         }
+        HotReload.save("volume.sessions") { synchronized(sessions) { sessions.values.map { it.snapshot() }.toTypedArray() } }
+        HotReload.onRetire { synchronized(sessions) { sessions.values.toList().also { sessions.clear() } }.forEach { it.close() } }
         installCallbacks()
         runCatching { installMorePanel() }
             .onFailure { runtime.error("Native volume details binding unavailable", it.cause ?: it) }
@@ -60,6 +63,12 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
                     AospVolumeGraph.create(host).also { bind(it, host) }
                 }.getOrElse { runtime.info("Native volume unavailable; retaining stock: $it"); null }
                 replacement ?: chain.proceed()
+            }
+        }
+        (HotReload.previous("volume.sessions") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (native, host, args) ->
+            if (native != null && host != null) {
+                bind(native, host)
+                if (args is Array<*>) init.invoke(native, *args)
             }
         }
     }
@@ -177,7 +186,7 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         runtime.module.deoptimize(click)
     }
 
-    private inner class Session(private val native: Any,
+    private inner class Session(private val native: Any, private val host: Any,
         private val destroyNative: () -> Unit, private val stockFactory: () -> Any) {
         private val dialogType = runtime.type("com.android.systemui.plugins.VolumeDialog")
         private val main = Handler(Looper.getMainLooper())
@@ -187,6 +196,8 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         private var initArgs: Array<out Any?>? = null
         private var ownedScope: Any? = null
         private var originalScope: Any? = null
+
+        fun snapshot() = arrayOf(native, host, initArgs)
 
         fun start(args: Array<out Any?>, startNative: () -> Unit) {
             if (destroyed || initArgs != null) return

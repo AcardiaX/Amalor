@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.View
 import io.github.libxposed.api.XposedInterface
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 
 /** Audited adaptation of local AOSP_Panels FlashlightPanel and PanelMotion. */
@@ -53,6 +54,10 @@ internal class AospFlashlightHook(private val r: NativeFeatures) {
     private fun superPowerSave(): Boolean = powerSave.invoke(provider("superPowerSaveRepositoryImplProvider")) == true
 
     fun install() {
+        HotReload.whenIdle { active.get()?.isShowing != true }
+        HotReload.onRetire { main.removeCallbacksAndMessages(null) }
+        HotReload.save("flashlight.started") { arrayOf(startedRepository, startedByModule) }
+        (HotReload.previous("flashlight.started") as? Array<*>)?.let { startedRepository = it[0]; startedByModule = it[1] }
         r.hook("flashlight:repository-start", start) { chain ->
             synchronized(this) {
                 if (startedByModule === chain.thisObject) null

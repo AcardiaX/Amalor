@@ -23,6 +23,8 @@ import me.acardia.amalor.NativeFeatureOptions
 import me.acardia.amalor.NetworkTypeOptions
 import me.acardia.amalor.xposed.CachedBooleanPreferences
 import me.acardia.amalor.xposed.HookLog
+import me.acardia.amalor.xposed.HotReload
+import java.util.function.BooleanSupplier
 
 /** Screen-off skip gesture inspired by Hepolise/VolumeKeyTrackControlModule (GPL-3.0). */
 class ScreenOffVolumeTrackHook(private val module: XposedModule, loader: ClassLoader) {
@@ -39,6 +41,7 @@ class ScreenOffVolumeTrackHook(private val module: XposedModule, loader: ClassLo
     private val flags = CachedBooleanPreferences(module.getRemotePreferences(NetworkTypeOptions.GROUP))
     private val gesture = VolumeTrackGesture<Press>()
     private val route = ThreadLocal<Route?>()
+    private var inFlight = 0
     private var reported = false
 
     private class Route(val event: KeyEvent) {
@@ -68,11 +71,18 @@ class ScreenOffVolumeTrackHook(private val module: XposedModule, loader: ClassLo
             if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN && code != KeyEvent.KEYCODE_POWER) ||
                 event.flags and KeyEvent.FLAG_FROM_SYSTEM == 0 || (chain.getArg(1) as Int) and FLAG_INJECTED != 0 ||
                 (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP)) return@intercept chain.proceed()
-            val active = synchronized(this) { !gesture.idle || enabled() }
-            if (active) onKey(chain, event) else chain.proceed()
+            val entered = synchronized(this) {
+                if (HotReload.retired || (gesture.idle && !enabled())) false else { inFlight++; true }
+            }
+            if (!entered) return@intercept chain.proceed()
+            try { onKey(chain, event) } finally { synchronized(this) { inFlight-- } }
         }
         module.deoptimize(intercept) // sendVolumeKeyEvent can be inlined in the policy.
     }
+
+    /** Do not retire between an owned DOWN and UP, or while an input callback is deciding ownership. */
+    @Synchronized fun prepareReload(save: BooleanSupplier): Boolean =
+        inFlight == 0 && gesture.pending == null && save.asBoolean
 
     private fun onKey(chain: XposedInterface.Chain, event: KeyEvent): Any? {
         val key = VolumeTrackGesture.Key(event.deviceId, event.keyCode, event.downTime)
@@ -136,11 +146,14 @@ class ScreenOffVolumeTrackHook(private val module: XposedModule, loader: ClassLo
         press.timer = Runnable {
             synchronized(this) {
                 if (gesture.timeout(hold) != VolumeTrackGesture.Action.Skip) return@Runnable
+                inFlight++
             }
             try {
                 try { skip(press) } finally { press.stopTimer() }
             } catch (error: Exception) {
                 report(error)
+            } finally {
+                synchronized(this) { inFlight-- }
             }
         }
         try {

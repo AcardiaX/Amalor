@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.libxposed.api.XposedModule
 import me.acardia.amalor.NativeFeatureOptions
 import me.acardia.amalor.NetworkTypeOptions
+import me.acardia.amalor.xposed.HotReload
 
 /** Native SystemUI adapters ported from ONextBox (GPL-3.0). */
 class NativeFeatureHooks(module: XposedModule, loader: ClassLoader) {
@@ -24,7 +25,8 @@ class NativeFeatureHooks(module: XposedModule, loader: ClassLoader) {
         runtime.install("native_back_haptics", nativeBack) { backHaptics.install() }
         runtime.install(NativeFeatureOptions.BACK_PREDICTIVE_ANIMATION,
             nativeBack || runtime.enabled(NativeFeatureOptions.BACK_PREDICTIVE_ANIMATION)) { backPrediction.install() }
-        runtime.install(NativeFeatureOptions.VOLUME_PANEL) { AospVolumeHook(runtime).install() }
+        runtime.install(NativeFeatureOptions.VOLUME_PANEL, runtime.enabled(NativeFeatureOptions.VOLUME_PANEL) ||
+            (HotReload.previous("volume.sessions") as? Array<*>)?.isNotEmpty() == true) { AospVolumeHook(runtime).install() }
         runtime.install(NativeFeatureOptions.FLASHLIGHT_PANEL) { AospFlashlightHook(runtime).install() }
         runtime.install(NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE) { QsTileAppearanceHook(runtime).install() }
         runtime.install(NativeFeatureOptions.HIDE_NON_DATA_SIM) { dataSimSignal.install() }
@@ -34,6 +36,8 @@ class NativeFeatureHooks(module: XposedModule, loader: ClassLoader) {
 
 
     private fun installPowerMenu() {
+        (HotReload.previous("power") as? Array<*>)?.let { powerProvider = it[0]; powerDialog = it[1] }
+        HotReload.save("power") { arrayOf(powerProvider, powerDialog) }
         val dialog = runtime.type("com.android.systemui.globalactions.GlobalActionsDialogLite")
         val show = dialog.declaredMethods.single { it.name == "showOrHideDialog" && it.parameterCount == 2 }
             .apply { isAccessible = true }

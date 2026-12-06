@@ -19,8 +19,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.lang.reflect.Proxy;
-import java.lang.reflect.InvocationTargetException;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
@@ -87,7 +85,7 @@ final class PixelNetworkArtworkHook {
     static void install(XposedModule module, ClassLoader loader) throws Exception {
         android.content.SharedPreferences preferences = module.getRemotePreferences(NetworkTypeOptions.GROUP);
         selectedFont.set(preferences.getInt(NetworkTypeOptions.FONT, NetworkTypeOptions.OFFICIAL));
-        preferences.registerOnSharedPreferenceChangeListener(fontListener);
+        me.acardia.amalor.xposed.HotReload.listen(preferences, fontListener);
         hookCompose(module, loader);
     }
 
@@ -219,7 +217,17 @@ final class PixelNetworkArtworkHook {
         Class<?> function2 = loader.loadClass("kotlin.jvm.functions.Function2");
         Method updateScope = loader.loadClass("androidx.compose.runtime.ScopeUpdateScope")
                 .getMethod("updateScope", function2);
-        Object unit = loader.loadClass("kotlin.Unit").getField("INSTANCE").get(null);
+        // Use the host's own NetworkTypeText restart block. Compose can keep it across APK updates.
+        Class<?> restartType = loader.loadClass(ownerName + "$$ExternalSyntheticLambda0");
+        java.lang.reflect.Constructor<?> restartBlock = restartType.getDeclaredConstructor(int.class);
+        restartBlock.setAccessible(true);
+        java.lang.reflect.Field[] arguments = new java.lang.reflect.Field[12];
+        for (int i = 0; i < arguments.length; i++) {
+            arguments[i] = restartType.getDeclaredField("f$" + i);
+            arguments[i].setAccessible(true);
+            if (arguments[i].getType() != networkText.getParameterTypes()[i < 10 ? i : i + 1])
+                throw new NoSuchFieldException(arguments[i].toString());
+        }
         java.lang.reflect.Constructor<?> imageBitmapConstructor = loader.loadClass("androidx.compose.ui.graphics.AndroidImageBitmap")
                 .getConstructor(Bitmap.class);
         for (String caller : new String[]{"BigTypeStackedMobileIconLayoutStrategy",
@@ -262,21 +270,8 @@ final class PixelNetworkArtworkHook {
                     icon.invoke(null, image, label, modifier, args[2], group, 0, 0);
                     Object scope = endGroup.invoke(group);
                     if (scope != null) {
-                        Object target = chain.getThisObject();
-                        Object restart = Proxy.newProxyInstance(function2.getClassLoader(), new Class[]{function2},
-                                (proxy, method, values) -> {
-                                    if (method.getName().equals("invoke")) {
-                                        Object[] replay = args.clone();
-                                        replay[10] = values[0];
-                                        replay[11] = ((Integer) replay[11]) | 1;
-                                        try { networkText.invoke(target, replay); }
-                                        catch (InvocationTargetException error) { throw error.getTargetException(); }
-                                        return unit;
-                                    }
-                                    if (method.getName().equals("equals")) return proxy == values[0];
-                                    if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
-                                    return "PixelNetworkArtworkRestart";
-                                });
+                        Object restart = restartBlock.newInstance(2);
+                        for (int i = 0; i < arguments.length; i++) arguments[i].set(restart, args[i < 10 ? i : i + 1]);
                         updateScope.invoke(scope, restart);
                     }
                     return null;

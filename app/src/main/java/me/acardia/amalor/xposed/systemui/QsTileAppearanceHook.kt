@@ -35,6 +35,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.annotation.Keep
 import androidx.core.view.OneShotPreDrawListener
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.Locale
@@ -135,6 +136,24 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         val colors = QsHeaderTextColorState(colors)
     }
     fun install() {
+        HotReload.hostMap("qs.icons", icons)
+        HotReload.hostMap("qs.iconHosts", iconHosts)
+        HotReload.hostMap("qs.iconProxies", iconProxies)
+        HotReload.hostMap("qs.titles", titles)
+        HotReload.save("qs.details") { watchedDetails.keys.toTypedArray() }
+        HotReload.save("qs.controls") { watchedControls.filterValues { it.plain }.keys.toTypedArray() }
+        HotReload.onRetire {
+            main.removeCallbacksAndMessages(null)
+            for ((text, binding) in headerTexts) text.setTextColor(binding.colors.nativeColor)
+            for (group in listOf(watchedDetails, watchedControls)) synchronized(group) {
+                for ((view, entry) in group) {
+                    view.removeOnAttachStateChangeListener(entry.attach)
+                    view.removeOnLayoutChangeListener(entry.layout)
+                    entry.pending?.removeListener()
+                }
+                group.clear()
+            }
+        }
         val flag = r.type("com.oplus.systemui.qs.base.res.model.TileViewFlag")
         val attr = flag.getDeclaredMethod("getAttr")
         activeAttr = attr.invoke(flag.getDeclaredField("Active").get(null)) as Int
@@ -186,6 +205,11 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
         )) runCatching(action).onSuccess { r.info("QS appearance installed: $name") }
             .onFailure { failures += name; fallback(name, it) }
         check(failures.isEmpty()) { "QS appearance components unavailable: ${failures.joinToString()}" }
+        if (HotReload.restoring) {
+            (HotReload.previous("qs.details") as? Array<*>)?.filterIsInstance<View>()?.forEach { watchDetailContent(it) }
+            (HotReload.previous("qs.controls") as? Array<*>)?.filterIsInstance<View>()?.forEach { watchDetailContent(it, false) }
+            requestRefresh()
+        }
     }
 
     private fun fallback(part: String, error: Throwable) {
@@ -1275,6 +1299,8 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             tintContent(root)
         }
 
+        HotReload.hostMap("qs.deviceHosts", hosts)
+        hosts.keys.forEach { watchDetailContent(it, false, ::repaint) }
         val platform = r.type("com.oplus.deviceplugin.sdk.utils.PlatformUtils")
         for (name in listOf("isBlurEnable", "isLightBlurEnable", "isGlobalThemeApplied")) {
             val params = if (name == "isGlobalThemeApplied") arrayOf(android.content.res.Resources::class.java)
@@ -1497,7 +1523,7 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             }
             visit(root)
         }
-        r.preferences.registerOnSharedPreferenceChangeListener(headerPreferenceListener)
+        HotReload.listen(r.preferences, headerPreferenceListener)
     }
 
     private fun installNotificationButtons() {
@@ -1507,6 +1533,8 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             tintControls(view)
             watchDetailContent(view, detail = false)
         }
+        HotReload.save("qs.notificationButtons") { notificationButtons.keys.toTypedArray() }
+        (HotReload.previous("qs.notificationButtons") as? Array<*>)?.filterIsInstance<View>()?.forEach(::register)
         val header = r.type("com.oplus.systemui.separate.OplusQSSimpleHeader")
         val settings = r.field(header, "settingsButton")
         val refresh = header.getDeclaredMethod("refreshSettingsButtonBackground")
@@ -1616,6 +1644,8 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
                 }
             }
         }
+        HotReload.save("qs.media") { watchedControls.keys.filter(media::isInstance).toTypedArray() }
+        (HotReload.previous("qs.media") as? Array<*>)?.filterIsInstance<View>()?.forEach { watchDetailContent(it, false, ::tint) }
         val attached = media.getDeclaredMethod("onAttachedToWindow")
         r.hook("qs-appearance:media-attached", attached) { chain ->
             chain.proceed().also {
@@ -1764,6 +1794,11 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
             }
             tintDetailTexts(root, knownDetail = true)
             foreground(owner)
+        }
+        HotReload.hostMap("qs.outputHolders", holders)
+        for ((root, ref) in holders) ref.get()?.let { owner ->
+            for (field in labels) (field.get(owner) as? TextView)?.let { mediaOutputLabels[it] = Unit }
+            watchDetailContent(root, false, ::repaint)
         }
         val bind = holder.getDeclaredMethod("onBindDevice",
             r.type("com.android.systemui.media.dialog.MediaItem\$DeviceMediaItem"), Int::class.javaPrimitiveType)
@@ -1967,6 +2002,11 @@ internal class QsTileAppearanceHook(private val r: NativeFeatures) {
                 if (synchronized(controlPalettes) { controlPalettes.put(view, palette) != palette })
                     dotColor.invoke(view, palette.onInactive)
             }
+        }
+        HotReload.hostMap("qs.expandedMedia", holders)
+        for (root in holders.keys) {
+            detailRoots[root] = DetailSurface(WeakReference(root), null, root, media = true)
+            watchDetailContent(root, false, ::tint)
         }
         val constructor = holder.getDeclaredConstructor(adapter, View::class.java)
         r.hook("qs-appearance:media-detail-created", constructor) { chain ->

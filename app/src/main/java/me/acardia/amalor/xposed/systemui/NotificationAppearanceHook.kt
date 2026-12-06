@@ -22,6 +22,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -70,6 +71,7 @@ internal class NotificationAppearanceHook(
     private val groupBackgrounds = WeakHashMap<View, GroupBackground>()
     private val overlayBackgrounds = WeakHashMap<View, GroupBackground>()
     private val groupListeners = WeakHashMap<View, View.OnAttachStateChangeListener>()
+    private val snapshotListeners = WeakHashMap<View, WeakReference<View.OnAttachStateChangeListener>>()
     private var clipGroupBackground: ((View, Canvas) -> Int?)? = null
     private var refreshGroupBackground: ((View) -> Unit)? = null
     private val names = WeakHashMap<View, ResourceName>()
@@ -225,6 +227,17 @@ internal class NotificationAppearanceHook(
     }
 
     fun install() {
+        HotReload.whenIdle { snapshotListeners.keys.none { it.isAttachedToWindow } }
+        HotReload.onRetire {
+            groupListeners.forEach { (view, listener) -> view.removeOnAttachStateChangeListener(listener) }
+            snapshotListeners.toMap().forEach { (view, listener) -> listener.get()?.onViewDetachedFromWindow(view) }
+        }
+        HotReload.save("notifications.roots") { roots.keys.toTypedArray() }
+        HotReload.save("notifications.headers") { headerFills.map { (view, fill) -> arrayOf(view, fill.owner.get(), fill.drawable) }.toTypedArray() }
+        HotReload.save("notifications.controls") { controls.map { (view, binding) -> arrayOf(view, binding.kind.name, binding.owner.get()) }.toTypedArray() }
+        HotReload.save("notifications.text") { synchronized(texts) { texts.map { (view, binding) ->
+            arrayOf(view, binding.role.name, binding.owner.get())
+        }.toTypedArray() } }
         val failures = mutableListOf<String>()
         for ((name, install) in listOf<Pair<String, () -> Unit>>(
             "backgrounds" to ::installBackgrounds,
@@ -245,6 +258,23 @@ internal class NotificationAppearanceHook(
             if (name == "backgrounds" || name == "content lifecycle") failures += name
         }
         check(failures.isEmpty()) { "Notification core unavailable: ${failures.joinToString()}" }
+        (HotReload.previous("notifications.headers") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, owner, drawable) ->
+            if (view is View && owner is View && drawable is GradientDrawable) {
+                val fill = HeaderFill(owner, drawable)
+                headerFills[view] = fill
+                surfaceOwners[view] = WeakReference(owner)
+                rowHeaders.getOrPut(owner) { mutableListOf() }.add(WeakReference(fill))
+            }
+        }
+        (HotReload.previous("notifications.controls") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, kind, owner) ->
+            if (view is View && owner is View) ControlKind.entries.find { it.name == kind }?.let { control(view, it, owner) }
+        }
+        (HotReload.previous("notifications.roots") as? Array<*>)?.filterIsInstance<View>()?.forEach(::register)
+        (HotReload.previous("notifications.text") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, role, owner) ->
+            if (view is TextView && owner is View) NotificationAppearanceRules.TextRole.entries.find { it.name == role }?.let {
+                bindText(view, it, owner)
+            }
+        }
     }
 
     private fun installSpotlight() {
@@ -845,6 +875,12 @@ internal class NotificationAppearanceHook(
             chain.proceed().also { paintOverlay(view, state) }
         }
         r.module.deoptimize(flush)
+        HotReload.save("notifications.groups") { overlayBackgrounds.map { (view, state) ->
+            arrayOf(view, state.owner.get(), state.children.get())
+        }.toTypedArray() }
+        (HotReload.previous("notifications.groups") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, owner, children) ->
+            if (view is View && owner is View && children is View) paintOverlay(view, bindOverlay(view, owner, children))
+        }
         for (name in listOf("onGroupOverlayAlphaChange", "setOverlayVisibility", "onGroupExpandChanged", "onFinishedExpansionChange")) {
             val argument = when (name) {
                 "onGroupOverlayAlphaChange" -> Float::class.javaPrimitiveType!!
@@ -1068,9 +1104,11 @@ internal class NotificationAppearanceHook(
                         override fun onViewAttachedToWindow(v: View) { onViewDetachedFromWindow(v); attach() }
                         override fun onViewDetachedFromWindow(v: View) {
                             v.removeOnAttachStateChangeListener(this)
+                            snapshotListeners.remove(v)
                         }
                     }
                     image.addOnAttachStateChangeListener(listener)
+                    snapshotListeners[image] = WeakReference(listener)
                 }
             }
         }
@@ -1096,6 +1134,7 @@ internal class NotificationAppearanceHook(
             override fun onViewDetachedFromWindow(v: View) {
                 live.removeOnAttachStateChangeListener(this)
                 image.removeOnAttachStateChangeListener(this)
+                snapshotListeners.remove(image)
                 if (observer.isAlive) observer.removeOnPreDrawListener(draw)
                 live.transitionAlpha = original
                 image.alpha = 1f
@@ -1103,6 +1142,7 @@ internal class NotificationAppearanceHook(
         }
         live.addOnAttachStateChangeListener(cleanup)
         image.addOnAttachStateChangeListener(cleanup)
+        snapshotListeners[image] = WeakReference(cleanup)
         draw.onPreDraw()
         observer.addOnPreDrawListener(draw)
     }

@@ -39,7 +39,7 @@ public final class OplusHorizontalBatteryHook {
         AtomicBoolean loggedInside = new AtomicBoolean();
         AtomicBoolean loggedOutside = new AtomicBoolean();
         AtomicBoolean enabled = new AtomicBoolean(preferences.getBoolean(BatteryOptions.ENABLED, BatteryOptions.DEFAULT_ENABLED));
-        preferences.registerOnSharedPreferenceChangeListener((prefs, key) -> {
+        me.acardia.amalor.xposed.HotReload.listen(preferences, (prefs, key) -> {
             if (key == null || BatteryOptions.ENABLED.equals(key)) {
                 enabled.set(prefs.getBoolean(BatteryOptions.ENABLED, BatteryOptions.DEFAULT_ENABLED));
             }

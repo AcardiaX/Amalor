@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.WeakHashMap
@@ -218,6 +219,11 @@ internal class QsTileClickMotion(private val r: NativeFeatures, private val icon
     }
 
     fun install() {
+        HotReload.onRetire { sessions.values.toList().forEach { it.finish() } }
+        HotReload.save("qs.clicks") { hookedCallbacks.toTypedArray() }
+        (HotReload.previous("qs.clicks") as? Array<*>)?.filterIsInstance<Method>()?.forEach {
+            if (it.name == "onLongClick" || it.name == "performLongClick") hookLongClick(it) else hookClick(it)
+        }
         val drawIcon = ImageView::class.java.getDeclaredMethod("onDraw", Canvas::class.java)
         r.hook("qs-click:glyph-draw", drawIcon) { chain ->
             val image = chain.thisObject as ImageView
