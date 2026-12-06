@@ -75,7 +75,7 @@ Java 包目录采用小写 `systemui`；`META-INF/xposed/java_init.list` 指向 
 `BigTypeStackedMobileIconLayoutStrategy.StackedMobileIcon()` →
 `NetworkTypeText-Y85pibM(...)`。
 
-原生 BigType 使用 Row，按漫游文本、双卡信号、网络类型标签的顺序布局；
+原生 BigType 使用 Row，按漫游文本、双卡信号、网络类型标签的顺序布局；开启「左侧显示」后，仅调整外层 Row 的信号和类型标签的位置，漫游文本与图标内容保持原样。独立信号使用原有布局约束，Legacy 布局移动整个类型/流量箭头组。
 标签居中对齐、间距和尺寸均使用系统的 BigType dimensions。
 无需固定 22dp 位移、额外预留占位或解除父 View 裁剪。
 
@@ -83,18 +83,17 @@ Java 包目录采用小写 `systemui`；`META-INF/xposed/java_init.list` 指向 
 
 入口：状态栏 → 网络类型。复用 LibXposed 的 `amalor` 远程配置组，
 `status_bar_mode` 为现有“启用修改”状态，其余键为
-`network_type_bold`、`network_type_font`。旧 `network_type_separate` 值不再读取，
-“单独显示”完全由主开关决定，显示时固定勾选且不可操作，关闭时随设置列表收起。
+`network_type_bold`、`network_type_font`、`network_type_on_left`。左侧显示默认关闭，跟随「独立显示」主开关生效。
 设置保存后重启系统界面生效；Hook 每个进程只读取一次配置快照。
 
 | 条件 / 字体 | 行为 |
 | --- | --- |
-| 关闭“启用修改” | 不安装网络类型 Hook，保持系统默认 |
-| 开启“启用修改” | 强制开启“单独显示”，该行不可用 |
+| 关闭“独立显示” | 保持系统默认，保留已保存的位置和字体选项 |
+| 开启“独立显示” | 使用 BigType 布局，可分别选择左侧显示和字体 |
 | 官方（0，默认） | 安装 BigType 布局 Hook，字体保持系统原始参数；粗体行不可用 |
 | 跟随系统（1） | 使用系统 SansSerif 字体，粗体开启为 Bold，关闭为 Normal |
-| 谷歌圆（2） | 使用内置 `assets/fonts/GoogleSansRounded-Bold.ttf`；固定 Bold，粗体行不可用 |
-| 自定义（3） | 暂未实现，菜单项禁用；旧配置或非法字体值回退官方 |
+| 谷歌圆（2） | 内置 Google Sans Flex v5.000 的 Bold Rounded 实例（`ROND=100`、`wght=700`）；离线加载，固定 Bold |
+| Pixel（3） | 使用内置网络类型图标；左侧显示同样适用 |
 
 粗体行仅在启用修改、选择跟随系统时可用；切换字体会保留粗体偏好，
 但在不支持时不应用。配置服务不可用时禁用编辑，保存失败时提示且不更新页面状态。
@@ -164,7 +163,7 @@ RunningTaskInfo 的 userId 获取对应用户 Context，从 topActivityInfo.appl
 已通过：`./gradlew.bat :app:assembleDebug --offline --console=plain`。
 编译成功不代表设备端 Hook 和实际布局已验证；以下场景需要在目标版本真机检查：
 
-1. 启用合并样式：两张卡信号均显示，网络标签位于信号右侧；4G、5G 和大号标签字体一致。
+1. 启用合并样式：两张卡信号均显示；打开或关闭「左侧显示」并重启 SystemUI，核对标签分别位于信号左侧或恢复原位。4G、5G 和大号标签字体应一致。
 2. 切换默认数据卡、Wi-Fi、飞行模式、SIM 启用状态：网络标签随系统状态更新，无旧标签残留。
 3. 切换独立样式：两张卡仍由系统显示，不再被模块隐藏非数据卡。
 4. 状态栏与锁屏、深浅色主题切换：颜色、漫游标记、活动指示保持系统行为。

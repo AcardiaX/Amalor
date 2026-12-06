@@ -175,6 +175,28 @@ DexKit 评估：当前目标的主要类名可识别，已使用反射参数形�
 
 `Amalor_v26.11.25_22-release.apk` 已通过六组现有 JVM 检查、Release/R8、lintVitalRelease 和 APK v2 签名验证（CN=Acardia，1 个 signer）。Manifest 为 26.11.25 / code 22 / SDK 37；已核对三语言提示和最终 DEX 的构造时配置读取、运行期快照返回。本轮 ADB 无设备，尚未进行新 UI 的真机验收。更新及切换模式后需重启 SystemUI。
 
+### 通知长按、分组展开与悬浮横条修正
+
+依据 SystemUI 17.99.02 的 DEX，`NotificationBackgroundView.onDraw` 已按 `max(mClipTopAmount, mTopOverlap)` 与 `max(mClipBottomAmount, mBottomOverlap)` 裁切背景。移除模块在此基础上减去前序兄弟 Row 完整轮廓的重复裁切；独立分组 overlay 的背景交接仍保留。
+
+长按的 `NotificationRowCloner.withEffect` 根据 BlurType 决定是否隐藏被截断卡片的底色，而模块关闭 blurEnabled 后该类型仍可能为 Motion。现仅在同步截图调用期间，让已接管的通知背景返回 BlurTypeNon；截图时临时清零堆叠重叠裁切，结束后恢复并使背景重新绘制。截图已经包含完整材质，因而跳过其后 `cloneBgIfNeed` 的第二层背景，避免空回退模糊层和半透明背景重复叠加。原生菜单操作与截图动画继续执行。
+
+悬浮通知 `drag_view` 的填充和图像均使用所属通知色板的 `onSurfaceVariant`，随壁纸取色和深浅主题更新。原生 Material/AOD wrapper 可能在绑定后写入 ColorFilter，因此绘制前仍会校正已登记横条的 Drawable；横条的显示、淡出和拖动由系统控制。
+
+长列表和展开分组使用同一个底部堆叠进度。莫奈模式下，卡片进入堆叠时从半透明 SE1 逐渐过渡到不透明的 `surfaceContainer`；整行淡出保留在原生淡出区间的最后四分之一，完全隐藏的行仍然隐藏。清理按钮悬在列表上方，底板使用不透明的 `surfaceVariant`，避免透出下层文字；图标使用 `onSurfaceVariant`。按钮的显示、清除和退场仍由 SystemUI 控制。
+
+在已解锁的通知中心绘制莫奈卡片和分组标题时，跳过 ColorOS 额外的堆叠遮罩。它的圆角与卡片不同，深色模式下会在卡片边缘露出白边，浅色模式下则是暗边。系统存储的遮罩色保留给锁屏、息屏显示和长按快照流程。本地回归对比同一位置的堆叠截图和空白底图，检查圆角边缘是否有多余着色。
+
+PLQ110 / SystemUI 17.99.02：用 14 条测试通知展开分组验证堆叠。深浅模式分别截图取样，清理按钮底板与 `surfaceVariant`、图标与 `onSurfaceVariant` 的 RGB 通道误差均不超过 1；此前验证的悬浮横条中心也与 `onSurfaceVariant` 相符。覆盖安装时，框架完成了 SystemUI、桌面和设置的热重载，三个主进程 PID 均未变化。
+
+长按闪白还涉及独立的 `NotificationBackgroundViewExtImp.drawClickEffectIfNeed`：它绘制 `oplusMcsBg` 与 `clickEffectDrawable`，且原生材质模式会把前者的夜间标志强制设为 true。已接管通知跳过这层绘制，继续使用模块自己的 pressed/focused/hovered 状态层，避免浅色卡片叠加夜间高光。此修正覆盖按下与松开阶段，不仅是长按截图。
+
+即使快照内只有一层 SE1，菜单窗口也会把它盖在仍然可见的原卡上。现在按菜单遮罩的实际动画进度交接快照与原卡底色，按两层透明度叠加后的结果补偿原卡的不透明度。任一视图移除时恢复原值；锁屏和悬浮通知的不透明底色不需要交接。PLQ110（SystemUI 17.99.02）在同一条测试通知上长按、松手并关闭菜单，按录屏空白区域与相邻背景计算，多叠底色造成的最大通道偏差从浅色 26、深色 14 降至两者均约 2（满量程 255）。
+
+双向清除也复用原生清除侧的卡面轮廓。`ExpandableOutlineView.drawChild` 在菜单侧原本会跳过部分圆角裁切；莫奈模式下，两侧非零位移都使用清除侧的绘制规则，长按截图仍保留跳过裁切的例外。本地回归在已展开的通知中心比较等距左右拖动的五处截面并检查取消复位。PLQ110 上同一组手势的最大镜像边缘偏差由 214 px 降至 0 px。
+
+回归场景：多于三条通知的分组展开/收起、长按完整与屏幕边缘被截断的卡片、长按分组子通知、深浅模式切换后的悬浮横条。静态调用链核对不能替代这些场景的真机视觉验收。
+
 ### 26.11.24：通知 ABI 兼容、小横条与高频路径开销
 
 用户日志中的首个错误是查找 `TextViewMaterialWrapper.applyMaterial(Context, TextView, ExpandableNotificationRow)` 失败，随后才触发通知组件/总开关的汇总错误。该位置原来位于小横条等 Hook 的安装之前，因此会连带中断后续通知适配。现在依据运行时公开方法的参数形状选择入口，优先使用 Context/View/Row 的通用签名，兼容仅保留 typed 实现和继承实现的情况。缺少可选 adapter 时跳过该入口；通知组件分段安装，小横条先于可选 wrapper 安装，只有核心背景/生命周期失效才上报核心不可用。新增 JVM fixture 复现“typed 方法不存在、generic 方法可用”的异常路径并验证实际调用。

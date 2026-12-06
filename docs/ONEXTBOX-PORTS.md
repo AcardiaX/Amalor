@@ -2,7 +2,7 @@
 
 The native back-panel routing, volume dependency graph/session/callback bridge, power-menu provider routing and clipboard region gate were adapted from the local ONextBox source (`com.mi.onextbox.lsp`). ONextBox is distributed under GNU GPL version 3; see this repository's GPL license and the original ONextBox project for source attribution.
 
-These four native features and the predictive-back suboption default to false. ONextBox hot-reload infrastructure is not ported; enable the switches and use the page's restart action. Back-gesture changes restart both SystemUI and System launcher. UI changes are saved locally while disconnected and synchronized to the LibXposed `amalor` preferences group after connection.
+These four native features and the predictive-back suboption default to false. Amalor uses libxposed API 102 hot reload for APK updates. To apply startup-only option changes, use the page's restart action. Back-gesture changes restart both SystemUI and System launcher. UI changes are saved locally while disconnected and synchronized to the LibXposed `amalor` preferences group after connection.
 
 The volume graph validates its 23-argument C17 constructor and shares the existing audio controller providers. Its private coroutine scope is canceled on destruction or fallback. Native back visuals use a no-op native back callback so ColorOS remains responsible for gesture commit/cancel; events are copied/recycled and failures retain OEM handling. Clipboard region override is scoped to `ClipboardListener.onPrimaryClipChanged` and does not change the region flag for other callers.
 
