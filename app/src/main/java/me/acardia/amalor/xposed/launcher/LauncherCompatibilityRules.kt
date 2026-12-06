@@ -1,12 +1,13 @@
 package me.acardia.amalor.xposed.launcher
 
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.function.Consumer
 import java.util.function.Predicate
 
-/** Contracts verified against both Launcher 17.3.12 and 17.5.4. */
+/** Contracts verified against Launcher 17.3.12, 17.5.4 and 17.5.5. */
 internal object LauncherCompatibilityRules {
     fun initialPage(selected: Int): Int? = selected.takeIf { it in 1..10 }
 
@@ -48,13 +49,23 @@ internal object LauncherCompatibilityRules {
     fun backController(manager: Class<*>): Class<*> = manager.getDeclaredField("mBackAnimationController").type
 
     fun backBegin(controller: Class<*>, motion: Class<*>): Method = controller.declaredFields.asSequence()
-        .map { it.type }.distinct().flatMap { it.declaredMethods.asSequence() }.single { method ->
+        .map { it.type }.distinct().flatMap { it.declaredMethods.asSequence() }.singleOrNull { method ->
             val params = method.parameterTypes
-            method.returnType == Void.TYPE && !Modifier.isAbstract(method.modifiers) && !Modifier.isStatic(method.modifiers) &&
-                params.size == 2 && params[0] == motion && params[1].declaredFields.any {
-                    it.type == controller && !Modifier.isStatic(it.modifiers)
-                }
-        }.apply { isAccessible = true }
+            if (method.returnType != Void.TYPE || Modifier.isAbstract(method.modifiers) || Modifier.isStatic(method.modifiers) ||
+                params.size != 2 || params[0] != motion) return@singleOrNull false
+            val owner = backOwner(params[1], controller) ?: return@singleOrNull false
+            if (owner.type == controller) return@singleOrNull true
+            val fields = method.declaringClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+            fields.count { it.type == motion } == 1 && fields.count { it.type == params[1] } == 1
+        }?.apply { isAccessible = true } ?: throw NoSuchMethodException("No unique launcher back start: ${controller.name}")
+
+    fun backOwner(callback: Class<*>, controller: Class<*>): Field? {
+        val fields = callback.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+        // In 17.5.5 the merged callback stores the controller in an Object field.
+        val owner = fields.singleOrNull { it.type == controller }
+            ?: fields.singleOrNull { it.name == "c" && it.type == Any::class.java }
+        return owner?.apply { isAccessible = true }
+    }
 
     fun backUpdate(callback: Class<*>, event: Class<*>): Method? = callback.declaredMethods.singleOrNull {
         it.returnType == Void.TYPE && !Modifier.isAbstract(it.modifiers) && !Modifier.isStatic(it.modifiers) &&
