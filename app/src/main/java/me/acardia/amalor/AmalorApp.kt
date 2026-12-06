@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -611,13 +612,14 @@ private fun MainNavigationItems(
     )
     items.forEachIndexed { index, (label, selectedIcon, unselectedIcon) ->
         val selected = selectedPage == index
+        val labelWeight = if (selected) FontWeight.Bold else null
         if (compact) {
             ShortNavigationBarItem(
                 selected = selected,
                 onClick = { pagerState.animateToPage(index) },
                 iconPosition = NavigationItemIconPosition.Top,
                 icon = { Icon(painterResource(if (selected) selectedIcon else unselectedIcon), null) },
-                label = { Text(stringResource(label)) },
+                label = { Text(stringResource(label), fontWeight = labelWeight) },
             )
         } else {
             WideNavigationRailItem(
@@ -625,7 +627,7 @@ private fun MainNavigationItems(
                 selected = selected,
                 onClick = { pagerState.animateToPage(index) },
                 icon = { Icon(painterResource(if (selected) selectedIcon else unselectedIcon), null) },
-                label = { Text(stringResource(label)) },
+                label = { Text(stringResource(label), fontWeight = labelWeight) },
             )
         }
     }
