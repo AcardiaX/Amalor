@@ -97,7 +97,7 @@ kotlin { jvmToolchain(25) }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.08.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("androidx.core:core-splashscreen:1.2.0") {
         exclude(group = "androidx.appcompat", module = "appcompat-resources")
     }
@@ -106,7 +106,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3:1.5.0-beta01")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("com.materialkolor:material-kolor-material3:6.0.0")
+    implementation("com.materialkolor:material-kolor-material3:6.1.0")
     implementation("com.mikepenz:aboutlibraries-core:15.3.0")
     implementation("com.mikepenz:aboutlibraries-compose-m3:15.3.0")
     compileOnly("io.github.libxposed:api:102.0.0")
