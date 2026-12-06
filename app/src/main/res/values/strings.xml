@@ -1,4 +1,8 @@
 <resources>
+    <string name="config_system_framework">System framework</string>
+    <string name="config_volume_key_controls">Volume key controls</string>
+    <string name="screen_off_volume_tracks">Skip tracks with the screen off</string>
+    <string name="screen_off_volume_tracks_desc">Hold the volume keys to switch tracks while the screen is off</string>
     <!-- App-defined COUI colors -->
     <string name="config_settings_app">Settings</string>
     <string name="config_permission_manager">Permission manager</string>

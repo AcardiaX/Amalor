@@ -21,9 +21,11 @@ import me.acardia.amalor.AppThemeTarget;
 import me.acardia.amalor.xposed.theme.AppThemeOverlayHook;
 import me.acardia.amalor.xposed.wetype.WeTypeFontHook;
 import me.acardia.amalor.xposed.uxdesign.WallpaperColorHook;
+import me.acardia.amalor.xposed.framework.ScreenOffVolumeTrackHook;
 
 /** Xposed entry point: dispatch by target package, keep feature state in its own hook. */
 public final class ModuleEntry extends XposedModule {
+    private volatile boolean systemServer;
     private boolean launcherBootstrapHooked;
     private boolean launcherApplicationCreated;
     private boolean launcherInstalled;
@@ -45,12 +47,14 @@ public final class ModuleEntry extends XposedModule {
 
     @Override
     public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
+        if (systemServer) return;
         if ("com.android.systemui".equals(param.getPackageName())) install(param.getDefaultClassLoader());
         if (WeTypeOptions.PACKAGE_NAME.equals(param.getPackageName()) && param.isFirstPackage()) installWeType();
     }
 
     @Override
     public void onPackageReady(XposedModuleInterface.PackageReadyParam param) {
+        if (systemServer) return;
         if ("com.android.launcher".equals(param.getPackageName()) && param.isFirstPackage() &&
                 "com.android.launcher".equals(Application.getProcessName())) deferLauncherInstall();
         if ("com.android.systemui".equals(param.getPackageName())) install(param.getClassLoader());
@@ -58,6 +62,19 @@ public final class ModuleEntry extends XposedModule {
         if (WallpaperColorOptions.PACKAGE_NAME.equals(param.getPackageName()) && param.isFirstPackage()) installWallpaperColors(param.getClassLoader());
         AppThemeTarget target = AppThemeTarget.forPackage(param.getPackageName());
         if (target != null && param.isFirstPackage()) installAppTheme(param.getClassLoader(), target);
+    }
+
+    @Override
+    public synchronized void onSystemServerStarting(SystemServerStartingParam param) {
+        if (systemServer) return;
+        systemServer = true;
+        try {
+            HookLog.initialize(this);
+            new ScreenOffVolumeTrackHook(this, param.getClassLoader()).install();
+            HookLog.write(this, Log.INFO, "Amalor", "Installed screen-off volume key policy");
+        } catch (Throwable error) {
+            log(Log.ERROR, "Amalor", "Screen-off volume key hook unavailable", error);
+        }
     }
 
     private synchronized void installAppTheme(ClassLoader loader, AppThemeTarget target) {

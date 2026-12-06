@@ -1,4 +1,8 @@
 <resources>
+    <string name="config_system_framework">系统框架</string>
+    <string name="config_volume_key_controls">音量键控制</string>
+    <string name="screen_off_volume_tracks">息屏切歌</string>
+    <string name="screen_off_volume_tracks_desc">息屏状态下长按音量键控制上下曲</string>
     <!-- App-defined COUI colors -->
     <string name="config_settings_app">设置</string>
     <string name="config_permission_manager">权限管理</string>

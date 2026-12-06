@@ -50,6 +50,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import me.acardia.amalor.ui.home.HomeScreen
 import me.acardia.amalor.ui.config.ConfigScreen
+import me.acardia.amalor.ui.config.SystemFrameworkScreen
 import me.acardia.amalor.ui.config.SystemUiStyleScreen
 import me.acardia.amalor.ui.config.ControlCenterScreen
 import me.acardia.amalor.ui.config.StatusBarScreen
@@ -316,8 +317,9 @@ fun AmalorApp(
                             ) { targetPage ->
                     when (Page.entries[targetPage]) {
                          Page.HOME -> HomeScreen(outerPadding = mainPadding, isActive = xposedService != null, isRootAuthorized = rootState?.authorized == true, isModuleInstalled = rootState?.moduleInstalled == true, moduleVersion = rootState?.moduleVersion, activePrivilegeSource = rootState?.source, deviceName = rootState?.deviceName ?: "")
-                        Page.CONFIG -> ConfigScreen(
-                            outerPadding = mainPadding,
+                         Page.CONFIG -> ConfigScreen(
+                             outerPadding = mainPadding,
+                             onOpenSystemFramework = { navigator.navigateTo(AmalorRoute.SystemFramework) },
                               onOpenSystemUi = { navigator.navigateTo(AmalorRoute.SystemUiStyle) },
                               onOpenLauncher = { navigator.navigateTo(AmalorRoute.Launcher) },
                               onOpenWeType = { navigator.navigateTo(AmalorRoute.WeType) },
@@ -340,6 +342,16 @@ fun AmalorApp(
                         }
                     }
                 }
+            }
+            entry<AmalorRoute.SystemFramework>(swipeDismiss = NavSwipeDirection.LeftToRight) {
+                SystemFrameworkScreen(
+                    screenOffVolumeTracks = nativeFeatures[NativeFeatureOptions.SCREEN_OFF_VOLUME_TRACKS] == true,
+                    onScreenOffVolumeTracksChange = { value ->
+                        if (saveNetworkOption { putBoolean(NativeFeatureOptions.SCREEN_OFF_VOLUME_TRACKS, value) })
+                            nativeFeatures = nativeFeatures + (NativeFeatureOptions.SCREEN_OFF_VOLUME_TRACKS to value)
+                    },
+                    onBack = { navigator.pop() },
+                )
             }
             entry<AmalorRoute.Launcher>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                 me.acardia.amalor.ui.config.LauncherScreen(

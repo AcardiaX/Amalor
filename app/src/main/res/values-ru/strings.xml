@@ -1,4 +1,8 @@
 <resources>
+    <string name="config_system_framework">Системный фреймворк</string>
+    <string name="config_volume_key_controls">Управление клавишами громкости</string>
+    <string name="screen_off_volume_tracks">Переключение треков при выключенном экране</string>
+    <string name="screen_off_volume_tracks_desc">При выключенном экране удерживайте клавиши громкости для перехода к предыдущему или следующему треку</string>
     <!-- App-defined COUI colors -->
     <string name="config_settings_app">Настройки</string>
     <string name="config_permission_manager">Управление разрешениями</string>
