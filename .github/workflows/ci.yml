@@ -1,4 +1,5 @@
 name: CI
+run-name: CI · ${{ github.head_ref || github.ref_name }} · ${{ github.event_name }}
 
 on:
   push:
@@ -43,28 +44,57 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Check build inputs after push
+        id: build_changes
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+            exit 0
+          fi
+
+          # A force-push can leave the previous tip outside the checkout's history.
+          if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null &&
+             ! git fetch --no-tags origin "$BEFORE_SHA"; then
+            echo "Previous push tip unavailable; continuing with the build."
+            exit 0
+          fi
+
+          if git diff --no-ext-diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+              app/ build.gradle.kts settings.gradle.kts gradle.properties \
+              gradle/ gradlew gradlew.bat .github/workflows/ci.yml; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "No build inputs changed; skipping APK build."
+          fi
+
       - name: Set up JDK 25
+        if: steps.build_changes.outputs.skip != 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
 
       - name: Set up Gradle
+        if: steps.build_changes.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
           build-scan-publish: false
 
       - name: Grant execute permission for Gradle
+        if: steps.build_changes.outputs.skip != 'true'
         run: chmod +x ./gradlew
 
       - name: Build CI Release APK
+        if: steps.build_changes.outputs.skip != 'true'
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Upload CI Release APK
+        if: steps.build_changes.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: Amalor-ci-release-${{ github.sha }}
