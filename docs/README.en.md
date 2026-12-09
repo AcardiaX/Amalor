@@ -39,13 +39,13 @@ Frameworks that support hot reload can reload the module when you update the APK
 | Item | Version |
 | --- | --- |
 | JDK | 25 |
-| Gradle Wrapper | 9.9.2 |
+| Gradle Wrapper | 9.9.3 |
 | Android Gradle Plugin | 9.5.3 |
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Compile SDK | 37.2 |
 | minSdk / targetSdk | 37 / 37 |
 
-Miuix Navigation uses a stable release from Maven Central. Builds do not require GitHub Packages credentials.
+Miuix Navigation is resolved from Maven Central. Builds do not require GitHub Packages credentials.
 
 **Windows / PowerShell:**
 

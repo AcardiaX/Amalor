@@ -103,13 +103,13 @@ aboutLibraries {
 kotlin { jvmToolchain(25) }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("androidx.core:core-splashscreen:1.2.0") {
         exclude(group = "androidx.appcompat", module = "appcompat-resources")
     }
-    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-nav-android:0.9.5-rc05")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")

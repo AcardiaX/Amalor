@@ -33,13 +33,13 @@
 | 项目 | 版本 |
 | --- | --- |
 | JDK | 25 |
-| Gradle Wrapper | 9.9.2 |
+| Gradle Wrapper | 9.9.3 |
 | Android Gradle Plugin | 9.5.3 |
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Compile SDK | 37.2 |
 | minSdk / targetSdk | 37 / 37 |
 
-Miuix Navigation 使用 Maven Central 的正式版，构建无需 GitHub Packages 凭据。
+Miuix Navigation 从 Maven Central 获取，构建无需 GitHub Packages 凭据。
 
 **Windows / PowerShell：**
 
