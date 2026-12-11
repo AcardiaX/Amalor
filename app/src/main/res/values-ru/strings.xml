@@ -102,6 +102,7 @@
     <string name="settings_about_amalor">Об Amalor</string>
     <string name="settings_app_version">Версия приложения: %1$s</string>
     <string name="about">О приложении</string>
+    <string name="about_next_shapes">Показать следующие фигуры</string>
     <string name="back">Назад</string>
     <string name="about_source_code">Исходный код</string>
     <string name="about_source_code_desc">Просмотреть исходный код на GitHub</string>

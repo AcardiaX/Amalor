@@ -14,6 +14,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import me.acardia.amalor.ui.theme.PaletteStyle
+import me.acardia.amalor.ui.theme.LocalAmalorDarkTheme
 import me.acardia.amalor.ui.theme.ThemeColorSpec
 import me.acardia.amalor.ui.theme.dynamicColorScheme
 import kotlinx.coroutines.launch
@@ -133,10 +135,11 @@ private fun AmalorTheme(
 
     // Apply Material 3 Expressive theme with expressive motion
     MaterialExpressiveTheme(
-            colorScheme = appliedColorScheme,
+        colorScheme = appliedColorScheme,
         motionScheme = MotionScheme.expressive(),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalAmalorDarkTheme provides darkTheme, content = content)
+    }
 }
 
 private val colorSchemeCache = ConcurrentHashMap<String, ColorScheme>()

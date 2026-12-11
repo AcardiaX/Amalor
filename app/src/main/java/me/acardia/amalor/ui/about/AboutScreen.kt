@@ -1,8 +1,5 @@
 package me.acardia.amalor.ui.about
 
-import androidx.compose.foundation.Image
-import android.widget.ImageView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,34 +10,21 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
-import me.acardia.amalor.BuildConfig
 import me.acardia.amalor.R
 import me.acardia.amalor.ui.component.BaseWidget
 import me.acardia.amalor.ui.component.SegmentedColumn
-import com.mikepenz.aboutlibraries.ui.compose.m3.libraryColors
-import me.acardia.amalor.ui.component.card.AnimatedFluidBackground
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -71,47 +55,18 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, modifier: Modifi
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 720.dp),
             contentPadding = padding,
             horizontalAlignment = Alignment.CenterHorizontally,
             overscrollEffect = null,
         ) {
             item {
-                Column(
+                AboutAppCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .padding(top = 8.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                    ) {
-                        Box {
-                            AnimatedFluidBackground(
-                                baseColor = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.matchParentSize(),
-                            )
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                AndroidView(
-                                    factory = { ImageView(it).apply { setImageDrawable(context.applicationInfo.loadIcon(context.packageManager)) } },
-                                    modifier = Modifier.size(56.dp),
-                                )
-                                Text(
-                                    stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
+                )
             }
             item {
                 SegmentedColumn(

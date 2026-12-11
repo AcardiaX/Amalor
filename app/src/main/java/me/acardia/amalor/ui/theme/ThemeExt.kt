@@ -5,10 +5,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.materialkolor.PaletteStyle as MaterialKolorPaletteStyle
 import com.materialkolor.material3.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
+
+internal val LocalAmalorDarkTheme = compositionLocalOf { false }
 
 @Stable
 fun dynamicColorScheme(

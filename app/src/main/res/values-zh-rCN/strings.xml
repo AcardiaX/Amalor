@@ -125,6 +125,7 @@
     
     <!-- About screen -->
     <string name="about">关于</string>
+    <string name="about_next_shapes">切换到下一组形状</string>
     <string name="back">返回</string>
     <string name="about_source_code">查看源代码</string>
     <string name="about_source_code_desc">在 GitHub 上查看源代码</string>
