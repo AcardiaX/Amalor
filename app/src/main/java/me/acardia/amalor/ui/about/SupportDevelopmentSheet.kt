@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import me.acardia.amalor.R
 import top.yukonga.miuix.kmp.nav.gesture.WindowNavigationEventBridge
@@ -54,22 +54,22 @@ internal fun SupportDevelopmentSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         WindowNavigationEventBridge()
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = stringResource(R.string.about_support_development),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
-                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 20.dp),
                 style = MaterialTheme.typography.headlineMedium,
             )
             SupportMethod.entries.forEach { method ->
                 Button(onClick = { selectedMethod = method }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(painterResource(method.icon), contentDescription = null)
+                    Icon(painterResource(method.icon), contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(method.title))
                 }
             }
+            Spacer(Modifier.size(60.dp))
         }
     }
 
