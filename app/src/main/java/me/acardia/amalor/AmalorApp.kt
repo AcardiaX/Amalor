@@ -340,7 +340,7 @@ fun AmalorApp(
                              },
                         )
                          Page.SETTINGS -> SettingsScreen(
-                             outerPadding = mainPadding, settings = themeSettings,
+                             outerPadding = mainPadding,
                              onOpenThemeSettings = { navigator.navigateTo(AmalorRoute.ThemeSettings) },
                               onOpenAbout = { navigator.navigateTo(AmalorRoute.About) },
                          )

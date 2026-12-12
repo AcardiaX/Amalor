@@ -30,8 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import me.acardia.amalor.AppThemeMode
-import me.acardia.amalor.AppThemeSettings
 import me.acardia.amalor.BuildConfig
 import me.acardia.amalor.R
 import me.acardia.amalor.ui.about.SupportDevelopmentSheet
@@ -44,7 +42,6 @@ import me.acardia.amalor.ui.component.SwitchWidget
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     outerPadding: PaddingValues = PaddingValues(0.dp),
-    settings: AppThemeSettings,
     onOpenThemeSettings: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
@@ -76,7 +73,7 @@ fun SettingsScreen(
                     item { shape ->
                         BaseWidget(
                             title = stringResource(R.string.settings_theme_settings),
-                            description = settings.mode.displayName(),
+                            description = stringResource(R.string.settings_theme_settings_desc),
                             icon = painterResource(R.drawable.ic_theme_setting),
                             shape = shape,
                             onClick = onOpenThemeSettings,
@@ -142,11 +139,3 @@ private fun HideLauncherIconSetting(shape: androidx.compose.ui.graphics.Shape) {
     )
 }
 
-@Composable
-private fun AppThemeMode.displayName(): String = stringResource(
-    when (this) {
-        AppThemeMode.SYSTEM -> R.string.theme_mode_system
-        AppThemeMode.LIGHT -> R.string.theme_mode_light
-        AppThemeMode.DARK -> R.string.theme_mode_dark
-    },
-)

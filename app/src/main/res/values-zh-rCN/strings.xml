@@ -124,6 +124,7 @@
     <string name="settings_app_version">应用版本: %1$s</string>
     <string name="settings_personalization">个性化</string>
     <string name="settings_theme_settings">主题设置</string>
+    <string name="settings_theme_settings_desc">更改本应用的主题</string>
     <string name="settings_configuration">配置</string>
     <string name="settings_theme_mode">主题模式</string>
     <string name="settings_palette_style">调色板样式</string>

@@ -118,7 +118,7 @@ fun HomeScreen(
             item {
                 SegmentedColumn(
                     title = stringResource(R.string.config_debug),
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 0.dp),
                 ) {
                     item { shape ->
                         val levels = listOf(

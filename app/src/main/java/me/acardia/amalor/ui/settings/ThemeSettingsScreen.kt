@@ -3,6 +3,7 @@
 package me.acardia.amalor.ui.settings
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxSize
@@ -98,7 +99,10 @@ internal fun ThemeSettingsScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
-            SegmentedColumn(title = stringResource(R.string.settings_configuration)) {
+            SegmentedColumn(
+                title = stringResource(R.string.settings_configuration),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            ) {
                 item { shape ->
                     BaseWidget(
                         title = stringResource(R.string.settings_theme_mode),

@@ -130,6 +130,7 @@
     <string name="close">Закрыть</string>
     <string name="settings_personalization">Персонализация</string>
     <string name="settings_theme_settings">Настройки темы</string>
+    <string name="settings_theme_settings_desc">Изменить тему приложения</string>
     <string name="settings_configuration">Конфигурация</string>
     <string name="settings_theme_mode">Режим темы</string>
     <string name="settings_palette_style">Стиль палитры</string>

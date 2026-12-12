@@ -62,8 +62,10 @@ fun AppThemeScreen(
                 }
             }
             if (target == AppThemeTarget.SETTINGS) {
-                Spacer(Modifier.height(16.dp))
-                SegmentedColumn(title = stringResource(R.string.config_ota_card_group)) {
+                SegmentedColumn(
+                    title = stringResource(R.string.config_ota_card_group),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                ) {
                     item { shape ->
                         SwitchWidget(
                             title = stringResource(R.string.config_ota_card_customize),

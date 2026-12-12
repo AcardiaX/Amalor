@@ -110,6 +110,7 @@
     <!-- Settings -->
     <string name="settings_personalization">Personalization</string>
     <string name="settings_theme_settings">Theme settings</string>
+    <string name="settings_theme_settings_desc">Change this app\'s theme</string>
     <string name="settings_configuration">Configuration</string>
     <string name="settings_theme_mode">Theme mode</string>
     <string name="settings_palette_style">Palette style</string>
