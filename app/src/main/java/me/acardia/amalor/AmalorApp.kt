@@ -63,6 +63,7 @@ import me.acardia.amalor.ui.config.AppThemeScreen
 import me.acardia.amalor.ui.navigation.AmalorRoute
 import me.acardia.amalor.ui.navigation.navigateTo
 import me.acardia.amalor.ui.settings.SettingsScreen
+import me.acardia.amalor.ui.settings.ThemeSettingsScreen
 import me.acardia.amalor.ui.about.AboutScreen
 import me.acardia.amalor.ui.about.OpenSourceLicenseScreen
 import me.acardia.amalor.ui.animation.predictiveback.AmalorAospNavTransition
@@ -97,6 +98,7 @@ fun AmalorApp(
     var networkBold by remember { mutableStateOf(false) }
     var networkFont by remember { mutableIntStateOf(NetworkTypeOptions.OFFICIAL) }
     var packageUpdateM3e by remember { mutableStateOf(false) }
+    var otaCardCustomized by remember { mutableStateOf(false) }
     var nativeFeatures by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var batteryBodyFill by remember { mutableStateOf(BatteryOptions.DEFAULT_ENABLED) }
     var brightnessIconClipBypass by remember { mutableStateOf(BrightnessOptions.DEFAULT_ENABLED) }
@@ -132,6 +134,7 @@ fun AmalorApp(
                     .putBoolean(NetworkTypeOptions.BOLD, localNetworkPreferences.getBoolean(NetworkTypeOptions.BOLD, false))
                     .putInt(NetworkTypeOptions.FONT, localNetworkPreferences.getInt(NetworkTypeOptions.FONT, 0))
                     .putBoolean(PackageUpdateOptions.ENABLED, localNetworkPreferences.getBoolean(PackageUpdateOptions.ENABLED, false))
+                    .putBoolean(OtaCardOptions.ENABLED, localNetworkPreferences.getBoolean(OtaCardOptions.ENABLED, false))
                     .putBoolean(BatteryOptions.ENABLED, localNetworkPreferences.getBoolean(BatteryOptions.ENABLED, BatteryOptions.DEFAULT_ENABLED))
                     .putBoolean(BrightnessOptions.ENABLED, localNetworkPreferences.getBoolean(BrightnessOptions.ENABLED, BrightnessOptions.DEFAULT_ENABLED))
                     .putBoolean(AnimationOptions.DISABLE_TILE_ANIMATIONS, localNetworkPreferences.getBoolean(AnimationOptions.DISABLE_TILE_ANIMATIONS, AnimationOptions.DEFAULT_DISABLED))
@@ -152,6 +155,7 @@ fun AmalorApp(
         networkBold = localNetworkPreferences.getBoolean(NetworkTypeOptions.BOLD, false)
         networkFont = NetworkTypeOptions.supportedFont(localNetworkPreferences.getInt(NetworkTypeOptions.FONT, 0))
         packageUpdateM3e = localNetworkPreferences.getBoolean(PackageUpdateOptions.ENABLED, false)
+        otaCardCustomized = localNetworkPreferences.getBoolean(OtaCardOptions.ENABLED, false)
         nativeFeatures = NativeFeatureOptions.KEYS.associateWith { localNetworkPreferences.getBoolean(it, false) }
         appThemeOverrides = AppThemeTarget.entries.associateWith { localNetworkPreferences.getBoolean(it.preferenceKey, false) }
         batteryBodyFill = localNetworkPreferences.getBoolean(BatteryOptions.ENABLED, BatteryOptions.DEFAULT_ENABLED)
@@ -180,6 +184,7 @@ fun AmalorApp(
                         .putBoolean(NetworkTypeOptions.BOLD, networkBold)
                         .putInt(NetworkTypeOptions.FONT, networkFont)
                         .putBoolean(PackageUpdateOptions.ENABLED, packageUpdateM3e)
+                        .putBoolean(OtaCardOptions.ENABLED, otaCardCustomized)
                         .putBoolean(BatteryOptions.ENABLED, batteryBodyFill)
                         .putBoolean(BrightnessOptions.ENABLED, brightnessIconClipBypass)
                         .putBoolean(AnimationOptions.DISABLE_TILE_ANIMATIONS, tileAnimationsDisabled)
@@ -197,6 +202,7 @@ fun AmalorApp(
             networkBold = preferences.getBoolean(NetworkTypeOptions.BOLD, false)
             networkFont = NetworkTypeOptions.supportedFont(preferences.getInt(NetworkTypeOptions.FONT, NetworkTypeOptions.OFFICIAL))
             packageUpdateM3e = preferences.getBoolean(PackageUpdateOptions.ENABLED, false)
+            otaCardCustomized = preferences.getBoolean(OtaCardOptions.ENABLED, false)
             nativeFeatures = NativeFeatureOptions.KEYS.associateWith { preferences.getBoolean(it, false) }
             appThemeOverrides = AppThemeTarget.entries.associateWith { preferences.getBoolean(it.preferenceKey, false) }
             batteryBodyFill = preferences.getBoolean(BatteryOptions.ENABLED, BatteryOptions.DEFAULT_ENABLED)
@@ -221,6 +227,7 @@ fun AmalorApp(
                 .putBoolean(NetworkTypeOptions.BOLD, networkBold)
                 .putInt(NetworkTypeOptions.FONT, networkFont)
                 .putBoolean(PackageUpdateOptions.ENABLED, packageUpdateM3e)
+                .putBoolean(OtaCardOptions.ENABLED, otaCardCustomized)
                 .putBoolean(BatteryOptions.ENABLED, batteryBodyFill)
                 .putBoolean(BrightnessOptions.ENABLED, brightnessIconClipBypass)
                 .putBoolean(AnimationOptions.DISABLE_TILE_ANIMATIONS, tileAnimationsDisabled)
@@ -316,7 +323,11 @@ fun AmalorApp(
                                 overscrollEffect = null,
                             ) { targetPage ->
                     when (Page.entries[targetPage]) {
-                         Page.HOME -> HomeScreen(outerPadding = mainPadding, isActive = xposedService != null, isRootAuthorized = rootState?.authorized == true, isModuleInstalled = rootState?.moduleInstalled == true, moduleVersion = rootState?.moduleVersion, activePrivilegeSource = rootState?.source, deviceName = rootState?.deviceName ?: "")
+                         Page.HOME -> HomeScreen(outerPadding = mainPadding, isActive = xposedService != null, isRootAuthorized = rootState?.authorized == true, isModuleInstalled = rootState?.moduleInstalled == true, moduleVersion = rootState?.moduleVersion, activePrivilegeSource = rootState?.source, deviceName = rootState?.deviceName ?: "",
+                             logLevel = logLevel,
+                             onLogLevelChange = { value ->
+                                 if (saveNetworkOption { putInt(LogOptions.KEY, value) }) logLevel = value
+                             })
                          Page.CONFIG -> ConfigScreen(
                              outerPadding = mainPadding,
                              onOpenSystemFramework = { navigator.navigateTo(AmalorRoute.SystemFramework) },
@@ -330,11 +341,7 @@ fun AmalorApp(
                         )
                          Page.SETTINGS -> SettingsScreen(
                              outerPadding = mainPadding, settings = themeSettings,
-                             onSettingsChange = onThemeSettingsChange,
-                             logLevel = logLevel,
-                             onLogLevelChange = { value ->
-                                 if (saveNetworkOption { putInt(LogOptions.KEY, value) }) logLevel = value
-                             },
+                             onOpenThemeSettings = { navigator.navigateTo(AmalorRoute.ThemeSettings) },
                               onOpenAbout = { navigator.navigateTo(AmalorRoute.About) },
                          )
                     }
@@ -406,6 +413,10 @@ fun AmalorApp(
                     onEnabledChange = { value ->
                         if (saveNetworkOption { putBoolean(AppThemeTarget.SETTINGS.preferenceKey, value) })
                             appThemeOverrides = appThemeOverrides + (AppThemeTarget.SETTINGS to value)
+                    },
+                    otaCardCustomized = otaCardCustomized,
+                    onOtaCardCustomizedChange = { value ->
+                        if (saveNetworkOption { putBoolean(OtaCardOptions.ENABLED, value) }) otaCardCustomized = value
                     },
                     canRestart = rootState?.authorized == true,
                     onRestart = { restartAppTheme(AppThemeTarget.SETTINGS) },
@@ -584,6 +595,13 @@ fun AmalorApp(
                 )
             }
             entry<AmalorRoute.About>(swipeDismiss = NavSwipeDirection.LeftToRight) { AboutScreen(onBack = { navigator.pop() }, onOpenLicenses = { navigator.navigateTo(AmalorRoute.Licenses) }) }
+            entry<AmalorRoute.ThemeSettings>(swipeDismiss = NavSwipeDirection.LeftToRight) {
+                ThemeSettingsScreen(
+                    settings = themeSettings,
+                    onSettingsChange = onThemeSettingsChange,
+                    onBack = { navigator.pop() },
+                )
+            }
             entry<AmalorRoute.Licenses>(swipeDismiss = NavSwipeDirection.LeftToRight) { OpenSourceLicenseScreen(onBack = { navigator.pop() }) }
         }
 }

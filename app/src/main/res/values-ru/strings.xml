@@ -9,6 +9,9 @@
     <string name="app_theme_group">Значки</string>
     <string name="app_theme_own_icon">Не следовать цветам системной темы</string>
     <string name="app_theme_own_icon_desc">Не позволять системе переопределять значки и цвета</string>
+    <string name="config_ota_card_group">Карточка OTA</string>
+    <string name="config_ota_card_customize">Настроить карточку OTA</string>
+    <string name="config_ota_card_customize_desc">Настроить карточку OTA в разделе «О телефоне»</string>
     <string name="restart_settings_app">Перезапустить «Настройки»?</string>
     <string name="restart_permission_manager">Перезапустить управление разрешениями?</string>
     <!-- Wallpaper & personalization -->
@@ -48,6 +51,7 @@
     <string name="expand_settings">Развернуть</string>
     <string name="collapse_settings">Свернуть</string>
     <string name="settings_log_level">Уровень журналирования</string>
+    <string name="config_debug">Отладка</string>
     <string name="log_level_info">Информация</string>
     <string name="log_level_debug">Отладка</string>
     <string name="log_level_off">Выключено</string>
@@ -110,13 +114,29 @@
     <string name="about_telegram_desc">Обновления и последние новости</string>
     <string name="about_open_source_license">Лицензии открытого ПО</string>
     <string name="about_open_source_license_desc">Сторонние библиотеки и их лицензии</string>
+    <string name="about_more_information">Дополнительная информация</string>
+    <string name="about_support_development">Поддержать разработку</string>
+    <string name="about_support_development_desc">Хотите побаловать разработчика? QωQ</string>
+    <string name="about_support_wechat">WeChat</string>
+    <string name="about_support_alipay">Alipay</string>
+    <string name="about_wechat_reward_qrcode">QR-код для поддержки через WeChat</string>
+    <string name="about_alipay_support_instructions">Внимание! Отправьте разработчику код для получения красного конверта Alipay и дополнительные сведения в личном сообщении.</string>
+    <string name="about_support_decline">Нет, спасибо</string>
+    <string name="about_support_confirm">Понятно</string>
+    <string name="about_support_declined">😭 Ну не-е-ет!</string>
+    <string name="about_support_thanks">🥰 Спасибо!</string>
     <string name="no_license_text">Текст лицензии отсутствует</string>
     <string name="visit_home_page">Открыть домашнюю страницу</string>
     <string name="close">Закрыть</string>
     <string name="settings_personalization">Персонализация</string>
+    <string name="settings_theme_settings">Настройки темы</string>
+    <string name="settings_configuration">Конфигурация</string>
     <string name="settings_theme_mode">Режим темы</string>
     <string name="settings_palette_style">Стиль палитры</string>
     <string name="settings_color_spec">Спецификация цвета</string>
+    <string name="settings_hide_launcher_icon">Скрыть значок приложения</string>
+    <string name="settings_hide_launcher_icon_desc">Убрать значок приложения с рабочего стола</string>
+    <string name="settings_hide_launcher_icon_failed">Не удалось изменить видимость значка приложения.</string>
     <string name="theme_mode_system">Системный</string>
     <string name="theme_mode_light">Светлая</string>
     <string name="theme_mode_dark">Тёмная</string>

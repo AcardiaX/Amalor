@@ -9,6 +9,9 @@
     <string name="app_theme_group">图标</string>
     <string name="app_theme_own_icon">不跟随系统主题色</string>
     <string name="app_theme_own_icon_desc">阻止系统覆盖图标与配色</string>
+    <string name="config_ota_card_group">OTA 卡片</string>
+    <string name="config_ota_card_customize">定制化 OTA 卡片</string>
+    <string name="config_ota_card_customize_desc">定制化关于本机的 OTA 卡片</string>
     <string name="restart_settings_app">重启 设置？</string>
     <string name="restart_permission_manager">重启 权限管理？</string>
     <!-- Wallpaper & personalization -->
@@ -53,6 +56,7 @@
 
     <!-- Settings -->
     <string name="settings_log_level">日志等级</string>
+    <string name="config_debug">调试</string>
     <string name="log_level_info">信息</string>
     <string name="log_level_debug">调试</string>
     <string name="log_level_off">关闭</string>
@@ -119,9 +123,14 @@
     <string name="settings_about_amalor">关于 Amalor</string>
     <string name="settings_app_version">应用版本: %1$s</string>
     <string name="settings_personalization">个性化</string>
+    <string name="settings_theme_settings">主题设置</string>
+    <string name="settings_configuration">配置</string>
     <string name="settings_theme_mode">主题模式</string>
     <string name="settings_palette_style">调色板样式</string>
     <string name="settings_color_spec">颜色规格</string>
+    <string name="settings_hide_launcher_icon">隐藏桌面图标</string>
+    <string name="settings_hide_launcher_icon_desc">将应用图标从桌面隐藏</string>
+    <string name="settings_hide_launcher_icon_failed">无法更改桌面图标的显示状态。</string>
     
     <!-- About screen -->
     <string name="about">关于</string>
@@ -133,6 +142,17 @@
     <string name="about_telegram_desc">获取软件更新和最新资讯</string>
     <string name="about_open_source_license">开放源代码许可</string>
     <string name="about_open_source_license_desc">查看所使用的第三方开源库及许可</string>
+    <string name="about_more_information">更多信息</string>
+    <string name="about_support_development">支持开发</string>
+    <string name="about_support_development_desc">想狠狠投喂开发者吗 QωQ</string>
+    <string name="about_support_wechat">微信</string>
+    <string name="about_support_alipay">支付宝</string>
+    <string name="about_wechat_reward_qrcode">微信赞赏码</string>
+    <string name="about_alipay_support_instructions">注意咯！请将口令红包的口令和附加信息私信开发者！</string>
+    <string name="about_support_decline">残忍拒绝</string>
+    <string name="about_support_confirm">朕知道了</string>
+    <string name="about_support_declined">😭 补药啊</string>
+    <string name="about_support_thanks">🥰 蟹蟹你</string>
     <string name="no_license_text">暂无许可证文本</string>
     <string name="visit_home_page">访问主页</string>
     <string name="close">关闭</string>

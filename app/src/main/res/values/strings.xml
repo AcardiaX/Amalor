@@ -9,6 +9,9 @@
     <string name="app_theme_group">Icons</string>
     <string name="app_theme_own_icon">Ignore system theme colors</string>
     <string name="app_theme_own_icon_desc">Prevent the system from overriding icons and colors</string>
+    <string name="config_ota_card_group">OTA card</string>
+    <string name="config_ota_card_customize">Customize OTA card</string>
+    <string name="config_ota_card_customize_desc">Customize the OTA card in About phone</string>
     <string name="restart_settings_app">Restart Settings?</string>
     <string name="restart_permission_manager">Restart Permission manager?</string>
     <!-- Wallpaper & personalization -->
@@ -48,6 +51,7 @@
     <string name="expand_settings">Expand</string>
     <string name="collapse_settings">Collapse</string>
     <string name="settings_log_level">Log level</string>
+    <string name="config_debug">Debug</string>
     <string name="log_level_info">Information</string>
     <string name="log_level_debug">Debug</string>
     <string name="log_level_off">Off</string>
@@ -105,9 +109,26 @@
     
     <!-- Settings -->
     <string name="settings_personalization">Personalization</string>
+    <string name="settings_theme_settings">Theme settings</string>
+    <string name="settings_configuration">Configuration</string>
     <string name="settings_theme_mode">Theme mode</string>
     <string name="settings_palette_style">Palette style</string>
     <string name="settings_color_spec">Color specification</string>
+    <string name="settings_hide_launcher_icon">Hide launcher icon</string>
+    <string name="settings_hide_launcher_icon_desc">Hide the app icon from the launcher</string>
+    <string name="settings_hide_launcher_icon_failed">Could not change launcher icon visibility.</string>
+
+    <string name="about_more_information">More information</string>
+    <string name="about_support_development">Support development</string>
+    <string name="about_support_development_desc">Want to treat the developer? QωQ</string>
+    <string name="about_support_wechat">WeChat</string>
+    <string name="about_support_alipay">Alipay</string>
+    <string name="about_wechat_reward_qrcode">WeChat donation QR code</string>
+    <string name="about_alipay_support_instructions">Heads up! Please send the Alipay red packet code and any additional details to the developer in a private message.</string>
+    <string name="about_support_decline">No, thanks</string>
+    <string name="about_support_confirm">Got it</string>
+    <string name="about_support_declined">😭 Aww, no!</string>
+    <string name="about_support_thanks">🥰 Thank you!</string>
     
     
     <!-- Theme mode options -->

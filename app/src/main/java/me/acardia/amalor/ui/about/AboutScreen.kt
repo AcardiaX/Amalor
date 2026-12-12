@@ -71,7 +71,7 @@ fun AboutScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit, modifier: Modifi
             item {
                 SegmentedColumn(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    title = stringResource(R.string.about),
+                    title = stringResource(R.string.about_more_information),
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     item { shape ->

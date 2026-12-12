@@ -21,5 +21,6 @@ sealed interface AmalorRoute : NavKey {
     @Serializable data object BackGesture : AmalorRoute
     @Serializable data object NetworkTypeIcon : AmalorRoute
     @Serializable data object About : AmalorRoute
+    @Serializable data object ThemeSettings : AmalorRoute
     @Serializable data object Licenses : AmalorRoute
 }
