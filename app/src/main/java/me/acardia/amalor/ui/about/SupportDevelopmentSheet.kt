@@ -69,7 +69,6 @@ internal fun SupportDevelopmentSheet(onDismiss: () -> Unit) {
                     Text(stringResource(method.title))
                 }
             }
-            Spacer(Modifier.size(60.dp))
         }
     }
 
