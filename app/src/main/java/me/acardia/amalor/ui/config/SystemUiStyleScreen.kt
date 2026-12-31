@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,7 +17,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.acardia.amalor.R
-import me.acardia.amalor.ui.component.BaseWidget
+import me.acardia.amalor.ui.component.NavigationItem
 import me.acardia.amalor.ui.component.SegmentedColumn
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -99,28 +97,13 @@ fun SystemUiStyleScreen(
             }
             SegmentedColumn(title = stringResource(R.string.config), modifier = Modifier.padding(top = 8.dp), contentPadding = PaddingValues(0.dp)) {
                 item { shape ->
-                    BaseWidget(
-                        title = stringResource(R.string.config_notification_control_center),
-                        shape = shape,
-                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-                        onClick = onOpenControlCenter,
-                    )
+                    NavigationItem(stringResource(R.string.config_notification_control_center), shape, onOpenControlCenter)
                 }
                 item { shape ->
-                    BaseWidget(
-                        title = stringResource(R.string.config_status_bar),
-                        shape = shape,
-                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-                        onClick = onOpenStatusBar,
-                    )
+                    NavigationItem(stringResource(R.string.config_status_bar), shape, onOpenStatusBar)
                 }
                 item { shape ->
-                    BaseWidget(
-                        title = stringResource(R.string.config_other),
-                        shape = shape,
-                        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) },
-                        onClick = onOpenOther,
-                    )
+                    NavigationItem(stringResource(R.string.config_other), shape, onOpenOther)
                 }
             }
         }

@@ -18,7 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +69,7 @@ fun SelectionDialog(
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
                     items(values.size, key = { it }, contentType = { "choice" }) { index ->
-                        val isSelected by remember(index, selected, values) { derivedStateOf { pending == index } }
+                        val isSelected by remember(index, selected, values) { computedStateOf { pending == index } }
                         BaseWidget(
                             title = values[index],
                             shape = shapes[index],
