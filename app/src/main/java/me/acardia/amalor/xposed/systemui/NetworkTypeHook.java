@@ -3,17 +3,12 @@ package me.acardia.amalor.xposed.systemui;
 import android.util.Log;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.graphics.fonts.Font;
-import android.graphics.fonts.FontFamily;
+import me.acardia.amalor.xposed.ModuleFonts;
 import android.widget.TextView;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
-import java.nio.ByteBuffer;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 import me.acardia.amalor.NetworkTypeOptions;
 import me.acardia.amalor.xposed.HookLog;
@@ -45,7 +40,6 @@ public final class NetworkTypeHook {
     private boolean active;
     private boolean useBold;
     private int fontStyle;
-    private Typeface googleRounded;
 
     public NetworkTypeHook(XposedModule module) {
         this.module = module;
@@ -146,7 +140,7 @@ public final class NetworkTypeHook {
         text.setAccessible(true);
         helper.setAccessible(true);
         Method defaultFont = helper.getType().getDeclaredMethod("getDefaultTypeface", int.class);
-        Typeface rounded = fontStyle == NetworkTypeOptions.GOOGLE_ROUNDED ? loadGoogleRounded() : null;
+        Typeface rounded = fontStyle == NetworkTypeOptions.GOOGLE_ROUNDED ? ModuleFonts.googleRounded(module) : null;
         int weight = useBold ? 700 : 400;
         Method assign = binding.getDeclaredMethod("access$setMobileTypeTextTypeface", binding,
                 Typeface.class, int.class, boolean.class);
@@ -214,7 +208,7 @@ public final class NetworkTypeHook {
         Object selectedFont;
         if (fontStyle == NetworkTypeOptions.GOOGLE_ROUNDED) {
             selectedFont = loader.loadClass("androidx.compose.ui.text.font.AndroidTypeface_androidKt")
-                    .getMethod("FontFamily", Typeface.class).invoke(null, loadGoogleRounded());
+                    .getMethod("FontFamily", Typeface.class).invoke(null, ModuleFonts.googleRounded(module));
         } else {
             Object familyCompanion = fontFamily.getField("Companion").get(null);
             selectedFont = familyCompanion.getClass().getMethod("getSansSerif").invoke(familyCompanion);
@@ -256,24 +250,6 @@ public final class NetworkTypeHook {
                     // Keep the native model, including null: visibility is owned by its Flow.
                     return chain.proceed(args);
                 });
-    }
-
-    private Typeface loadGoogleRounded() throws IOException {
-        if (googleRounded != null) return googleRounded;
-        // Read the module APK directly: no target Context, hidden AssetManager API or temp file.
-        try (ZipFile apk = new ZipFile(module.getModuleApplicationInfo().sourceDir)) {
-            ZipEntry entry = apk.getEntry("assets/fonts/GoogleSansRounded-Bold.ttf");
-            if (entry == null) throw new IOException("Missing bundled Google Sans Rounded font");
-            try (InputStream input = apk.getInputStream(entry)) {
-                byte[] bytes = input.readAllBytes();
-                ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
-                buffer.put(bytes).flip();
-                Font font = new Font.Builder(buffer).build();
-                googleRounded = new Typeface.CustomFallbackBuilder(new FontFamily.Builder(font).build())
-                        .setStyle(font.getStyle()).setSystemFallback("sans-serif").build();
-                return googleRounded;
-            }
-        }
     }
 
     private void deoptimizeNamedMethods(ClassLoader loader, String className, String methodName)

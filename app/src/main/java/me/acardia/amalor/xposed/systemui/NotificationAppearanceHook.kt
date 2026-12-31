@@ -242,8 +242,10 @@ internal class NotificationAppearanceHook(
         for ((name, install) in listOf<Pair<String, () -> Unit>>(
             "backgrounds" to ::installBackgrounds,
             "content lifecycle" to ::installContent,
+            "wake repaint" to ::installWakeRepaint,
             "AOD text colors" to ::installAodTextColors,
             "heads-up handle" to ::installHeadsUp,
+            "fullscreen heads-up" to ::installFullscreenHeadsUp,
             "long-press snapshot" to ::installLongPress,
             "shade bottom stack" to ::installShadeStack,
             "groups" to ::installGroups,
@@ -371,6 +373,17 @@ internal class NotificationAppearanceHook(
         watch(view, ::tintTree)
     }
 
+    private fun installWakeRepaint() {
+        // A RemoteViews update while the display is off can consume its one-shot pre-draw
+        // without binding any labels. Waking need not cause a layout or a new inflation.
+        val wake = r.type("com.android.systemui.keyguard.WakefulnessLifecycle")
+            .getDeclaredMethod("dispatchFinishedWakingUp")
+        r.hook("notification-appearance:wake", wake) { chain ->
+            chain.proceed().also { refresh() }
+        }
+        r.module.deoptimize(wake)
+    }
+
     private fun installContent() {
         installTextColors()
         installProgressColors()
@@ -437,8 +450,13 @@ internal class NotificationAppearanceHook(
         stackProgress = { progress.invoke(null, it) as Float }
         val algorithm = r.type("com.oplus.systemui.notification.lockscreen.stack.algorithm.DynamicStackAlgorithm")
         val dimens = r.type("com.oplus.systemui.notification.lockscreen.stack.algorithm.DynamicStackDimens")
-        val fade = algorithm.getDeclaredMethod("updateStackedViewAlpha", Boolean::class.javaPrimitiveType, expandable,
-            Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, dimens, expandable)
+        val flag = Boolean::class.javaPrimitiveType
+        val scalar = Float::class.javaPrimitiveType
+        val fade = try {
+            algorithm.getDeclaredMethod("updateStackedViewAlpha", flag, expandable, scalar, scalar, flag, flag, dimens, expandable)
+        } catch (_: NoSuchMethodException) {
+            algorithm.getDeclaredMethod("updateStackedViewAlpha", flag, expandable, scalar, scalar, flag, dimens, expandable)
+        }
         val state = expandable.getDeclaredMethod("getViewState")
         val alpha = state.returnType.getMethod("getAlpha")
         val setAlpha = state.returnType.getMethod("setAlpha", Float::class.javaPrimitiveType, String::class.java)
@@ -653,10 +671,14 @@ internal class NotificationAppearanceHook(
     }
 
     private fun installMaterialWrappers() {
+        val mode = runCatching { r.type("com.oplus.systemui.notification.row.material.MaterialColorMode") }.getOrNull()
+        val transition = runCatching {
+            r.type("com.oplus.systemui.notification.row.material.NotificationColorTransitionPalette")
+        }.getOrNull()
         val progressWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.ProgressBarMaterialWrapper")
         for (name in listOf("applyMaterial", "applyNormal")) {
             val method = NotificationAppearanceRules.materialMethod(progressWrapper.methods, name,
-                Context::class.java, View::class.java, row) ?: continue
+                Context::class.java, View::class.java, row, mode) ?: continue
             r.hook("notification-appearance:progress-wrapper:$name", method) { chain ->
                 chain.proceed().also {
                     val owner = chain.getArg(2) as View
@@ -668,18 +690,28 @@ internal class NotificationAppearanceHook(
         }
         val textWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.TextViewMaterialWrapper")
         val hasBackground = textWrapper.declaredMethods.firstOrNull {
-            it.name == "hasParentWithBackground" && it.parameterTypes.contentEquals(arrayOf(View::class.java))
+            it.name == "hasParentWithBackground" && it.returnType == Boolean::class.javaPrimitiveType &&
+                java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                (it.parameterTypes.contentEquals(arrayOf(View::class.java, row)) ||
+                    it.parameterTypes.contentEquals(arrayOf(View::class.java)))
         }?.apply { isAccessible = true }
         val buttonWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.ButtonMaterialWrapper")
         for (type in listOf(textWrapper, buttonWrapper)) {
-            for (methodName in listOf("applyMaterial", "applyNormal")) {
+            for (methodName in listOf("applyMaterial", "applyNormal", "applyColorTransition")) {
                 val method = NotificationAppearanceRules.materialMethod(type.methods, methodName,
-                    Context::class.java, View::class.java, row) ?: continue
+                    Context::class.java, View::class.java, row,
+                    if (methodName == "applyColorTransition") transition else mode) ?: continue
                 r.hook("notification-appearance:wrapper:${type.simpleName}:$methodName", method) { chain ->
                     chain.proceed().also {
                         val owner = chain.getArg(2) as View
                         val view = chain.getArg(1) as? TextView ?: return@also
-                        if (active(owner) && (type == buttonWrapper || hasBackground?.invoke(null, view) == false)) {
+                        if (!active(owner)) return@also
+                        val safe = type == buttonWrapper || when (hasBackground?.parameterCount) {
+                            2 -> hasBackground.invoke(null, view, owner) == false
+                            1 -> hasBackground.invoke(null, view) == false
+                            else -> false
+                        }
+                        if (safe) {
                             val id = name(view)
                             val action = type == buttonWrapper && view.text.isNotEmpty()
                             if (action) control(view, ControlKind.Action, owner)
@@ -997,6 +1029,25 @@ internal class NotificationAppearanceHook(
                 Float::class.javaPrimitiveType))
         r.module.deoptimize(r.type("com.oplus.systemui.statusbar.notification.stack.SectionHeaderViewExImpl")
             .getDeclaredMethod("updateSectionHeaderColor"))
+    }
+
+    private fun installFullscreenHeadsUp() {
+        val helper = try {
+            r.type("com.oplus.systemui.notification.interruption.fullscreenbanner.FullScreenBannerHelper")
+        } catch (_: ClassNotFoundException) { return }
+        val simple = helper.declaredMethods.singleOrNull {
+            it.name == "isSimpleBannerEnable" && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.map { type -> type.name } == listOf(
+                    "com.android.systemui.statusbar.notification.collection.NotificationEntry", "android.os.Bundle")
+        } ?: return
+        // The coordinator handles focus mode separately, before choosing the simplified banner.
+        // Declining that banner routes eligible entries to the regular HeadsUpViewBinder.
+        r.hook("notification-appearance:fullscreen-heads-up", simple) { chain ->
+            if (r.enabled(key)) false else chain.proceed()
+        }
+        r.module.deoptimize(simple)
+        r.type("com.oplus.systemui.statusbar.notification.collection.coordinator.OplusHeadsUpCoordinator")
+            .declaredMethods.filter { it.name == "bindForAsyncHeadsUp" }.forEach { r.module.deoptimize(it) }
     }
 
     private fun installHeadsUp() {

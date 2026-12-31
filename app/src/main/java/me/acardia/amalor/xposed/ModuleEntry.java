@@ -22,6 +22,9 @@ import me.acardia.amalor.WeTypeOptions;
 import me.acardia.amalor.WallpaperColorOptions;
 import me.acardia.amalor.AppThemeTarget;
 import me.acardia.amalor.xposed.theme.AppThemeOverlayHook;
+import me.acardia.amalor.xposed.settings.OtaCardHook;
+import me.acardia.amalor.NativeFeatureOptions;
+import me.acardia.amalor.NetworkTypeOptions;
 import me.acardia.amalor.xposed.wetype.WeTypeFontHook;
 import me.acardia.amalor.xposed.uxdesign.WallpaperColorHook;
 import me.acardia.amalor.xposed.framework.ScreenOffVolumeTrackHook;
@@ -50,6 +53,7 @@ public final class ModuleEntry extends XposedModule {
     private boolean wallpaperColorsInstalled;
     private AppThemeOverlayHook appTheme;
     private boolean appThemeInstalled;
+    private boolean otaCardInstalled;
 
     @Override
     public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
@@ -72,6 +76,7 @@ public final class ModuleEntry extends XposedModule {
             if (reload) { launcherApplicationCreated = true; installLauncher(loader); }
             else deferLauncherInstall();
         } else if ("com.android.systemui".equals(pkg)) install(loader);
+        else if ("com.oplus.games".equals(pkg)) installGameVolume(loader);
         else if (WeTypeOptions.PACKAGE_NAME.equals(pkg)) installWeType();
         else if (WallpaperColorOptions.PACKAGE_NAME.equals(pkg)) installWallpaperColors(loader);
         else {
@@ -80,6 +85,28 @@ public final class ModuleEntry extends XposedModule {
             installAppTheme(loader, target);
         }
         targets.put(pkg, loader);
+    }
+
+    private void installGameVolume(ClassLoader loader) {
+        try {
+            HookLog.initialize(this);
+            Class<?> feature = loader.loadClass("business.module.volume.GameVolumeUiFeature");
+            Method enabled = feature.getDeclaredMethod("isFeatureEnabled", String.class);
+            if (enabled.getReturnType() != boolean.class) return;
+            var preferences = getRemotePreferences(NetworkTypeOptions.GROUP);
+            hook(enabled).setId("amalor-game-volume-sidebar")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> preferences.getBoolean(NativeFeatureOptions.VOLUME_PANEL, false)
+                            ? Boolean.FALSE : chain.proceed());
+            deoptimize(enabled);
+            deoptimize(feature.getDeclaredMethod("isNewGameVolumeBarEnabled", String.class));
+            HookLog.write(this, Log.INFO, "Amalor", "Installed Game Assistant volume sidebar hook");
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            // Earlier versions already leave volume key handling to SystemUI.
+        } catch (Throwable error) {
+            HookLog.write(this, Log.ERROR, "Amalor", "Game Assistant volume hook unavailable", error);
+            HotReload.installFailed(error);
+        }
     }
 
     @Override public synchronized void onSystemServerStarting(SystemServerStartingParam param) {
@@ -133,16 +160,28 @@ public final class ModuleEntry extends XposedModule {
     }
 
     private synchronized void installAppTheme(ClassLoader loader, AppThemeTarget target) {
-        if (appThemeInstalled || loader == null) return;
-        try {
-            HookLog.initialize(this);
-            if (appTheme == null) appTheme = new AppThemeOverlayHook(this, loader, target);
-            appTheme.install();
-            appThemeInstalled = true;
-            HookLog.write(this, Log.INFO, "Amalor", "Installed app-defined theme hook: " + target.getPackageName());
-        } catch (Throwable error) {
-            HookLog.write(this, Log.ERROR, "Amalor", "App-defined theme hook unavailable: " + target.getPackageName(), error);
-            HotReload.installFailed(error);
+        if (loader == null) return;
+        if (!appThemeInstalled) {
+            try {
+                HookLog.initialize(this);
+                if (appTheme == null) appTheme = new AppThemeOverlayHook(this, loader, target);
+                appTheme.install();
+                appThemeInstalled = true;
+                HookLog.write(this, Log.INFO, "Amalor", "Installed app-defined theme hook: " + target.getPackageName());
+            } catch (Throwable error) {
+                HookLog.write(this, Log.ERROR, "Amalor", "App-defined theme hook unavailable: " + target.getPackageName(), error);
+                HotReload.installFailed(error);
+            }
+        }
+        if (target == AppThemeTarget.SETTINGS && !otaCardInstalled) {
+            try {
+                OtaCardHook.install(this, loader);
+                otaCardInstalled = true;
+                HookLog.write(this, Log.INFO, "Amalor", "Installed Settings OTA card appearance hook");
+            } catch (Throwable error) {
+                HookLog.write(this, Log.ERROR, "Amalor", "Settings OTA card appearance hook unavailable", error);
+                HotReload.installFailed(error);
+            }
         }
     }
 

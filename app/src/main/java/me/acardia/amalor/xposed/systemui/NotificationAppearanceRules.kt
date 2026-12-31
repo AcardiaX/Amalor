@@ -25,12 +25,15 @@ internal object NotificationAppearanceRules {
         else (1f - snapshotShare) / (1f - fillAlpha / 255f * snapshotShare)
 
     /** Select the runtime ABI: optimized OEM builds can retain only the generic View bridge. */
-    fun materialMethod(methods: Array<Method>, name: String, context: Class<*>, view: Class<*>, row: Class<*>): Method? =
+    @JvmOverloads
+    fun materialMethod(methods: Array<Method>, name: String, context: Class<*>, view: Class<*>, row: Class<*>,
+                       extra: Class<*>? = null): Method? =
         methods.asSequence().filter { method ->
             val params = method.parameterTypes
             method.name == name && method.returnType == Void.TYPE && !Modifier.isAbstract(method.modifiers) &&
-                params.size == 3 && params[0] == context && view.isAssignableFrom(params[1]) && params[2] == row
-        }.minByOrNull { if (it.parameterTypes[1] == view) 0 else 1 }
+                (params.size == 3 || (params.size == 4 && params[3] == extra)) &&
+                params[0] == context && view.isAssignableFrom(params[1]) && params[2] == row
+        }.minByOrNull { (if (it.parameterTypes[1] == view) 0 else 2) + (4 - it.parameterCount) }
 
     fun groupTitle(namespace: String, name: String): Boolean = namespace == "com.android.systemui" &&
         name in setOf("oplus_notification_expand_group_header_title", "header_label")

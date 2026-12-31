@@ -19,13 +19,13 @@ class WallpaperColorHook(module: XposedModule, loader: ClassLoader) {
         val converter = r.type("com.oplus.uxdesign.uxcolor.util.p")
         val copy = converter.getDeclaredMethod("a", Context::class.java, List::class.java, ArrayList::class.java)
         // In 17.0.20 ua.e still exists but belongs to the icon picker. Identify the XML writer first.
-        val (writer, pickerName, body) = listOf("ta" to "oa.i", "ua" to "pa.i").firstNotNullOfOrNull { (prefix, picker) ->
+        val (writer, pickerName, body) = listOf("ta" to "oa.i", "ua" to "pa.i", "oa" to "ja.i").firstNotNullOfOrNull { (prefix, picker) ->
             try {
                 val candidate = r.type("$prefix.f")
                 val writeBody = candidate.getDeclaredMethod("b", XmlSerializer::class.java, ArrayList::class.java, Boolean::class.javaPrimitiveType)
                 Triple(candidate, picker, writeBody)
             } catch (_: ReflectiveOperationException) { null }
-        } ?: throw NoSuchMethodException("No supported COUI wallpaper XML writer (ta.f or ua.f)")
+        } ?: throw NoSuchMethodException("No supported COUI wallpaper XML writer (ta.f, ua.f or oa.f)")
         val names = r.type("${writer.packageName}.e")
         val picker = r.type(pickerName)
         val namesInstance = names.getDeclaredField("INSTANCE").get(null)

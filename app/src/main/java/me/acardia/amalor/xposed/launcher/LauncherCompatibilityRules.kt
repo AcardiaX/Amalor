@@ -86,6 +86,8 @@ internal object LauncherCompatibilityRules {
     private val backLayouts = listOf(
         BackLayout("c", "z", "s", "o", "q", "y", "d0", "w", "v", "s"),
         BackLayout("r", "F", "y", "u", "w", "E", "j0", "C", "k", "h"),
+        // Launcher 17.6.5: ym5.d passes x, i0 and t to the window transform.
+        BackLayout("q", "E", "x", "t", "v", "D", "i0", "B", "k", "h"),
     )
 
     @Throws(NoSuchFieldException::class)

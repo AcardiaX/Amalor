@@ -5,7 +5,10 @@ import android.app.KeyguardManager
 import android.content.res.Resources
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import me.acardia.amalor.NativeFeatureOptions
 import me.acardia.amalor.xposed.HotReload
 import io.github.libxposed.api.XposedInterface
@@ -20,6 +23,9 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
     private val resourcesByName = mutableMapOf<String, Int>()
     private val motion = AospVolumeMotionHook(runtime)
     private val sessions = IdentityHashMap<Any, Session>()
+    private var showPanel: java.lang.reflect.Method? = null
+    private val appDialog = AppVolumeDialog(runtime)
+    private val appVolumeTag = "amalor:app-volume"
 
     fun install() {
         val type = runtime.type("com.oplus.systemui.dagger.DaggerOplusReferenceGlobalRootComponent\$OplusReferenceSysUIComponentImpl")
@@ -49,6 +55,8 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         HotReload.save("volume.sessions") { synchronized(sessions) { sessions.values.map { it.snapshot() }.toTypedArray() } }
         HotReload.onRetire { synchronized(sessions) { sessions.values.toList().also { sessions.clear() } }.forEach { it.close() } }
         installCallbacks()
+        runCatching { installAppVolume() }
+            .onFailure { runtime.error("App volume bridge unavailable", it) }
         runCatching { installMorePanel() }
             .onFailure { runtime.error("Native volume details binding unavailable", it.cause ?: it) }
         runCatching { installVolumeSurface() }
@@ -65,9 +73,10 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
                 replacement ?: chain.proceed()
             }
         }
-        (HotReload.previous("volume.sessions") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (native, host, args) ->
+        (HotReload.previous("volume.sessions") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { record ->
+            val (native, host, args) = record
             if (native != null && host != null) {
-                bind(native, host)
+                bind(native, host).mixer = record.getOrNull(3)
                 if (args is Array<*>) init.invoke(native, *args)
             }
         }
@@ -86,6 +95,9 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         val bind = binder.getDeclaredMethod("bind", runtime.type("kotlinx.coroutines.CoroutineScope"),
             Dialog::class.java, Boolean::class.javaPrimitiveType)
         runtime.hook("volume:sidebar-surface", bind) { chain ->
+            if (runtime.enabled(NativeFeatureOptions.VOLUME_PANEL) && showPanel != null) runCatching {
+                addAppVolumeButton(chain.getArg(1) as Dialog)
+            }.onFailure { runtime.error("App volume button unavailable", it) }
             // Main.immediate may start the visibility spring inside bind(), so register first.
             // The boolean is isVolumeDialogVertical. The horizontal dialog has different constraints.
             if (runtime.enabled(NativeFeatureOptions.VOLUME_PANEL) && chain.getArg(2) == true) runCatching {
@@ -100,6 +112,110 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         runtime.module.deoptimize(bind)
         val caller = runtime.type("com.android.systemui.volume.dialog.VolumeDialog\$onCreate\$1\$invokeSuspend\$\$inlined\$coroutineScopeTraced\$1")
         runtime.module.deoptimize(caller.getDeclaredMethod("invokeSuspend", Any::class.java))
+    }
+
+    // Game Assistant calls this API on a binder thread. Only create the OEM mixer on demand.
+    private fun installAppVolume() {
+        val api = try { runtime.type("com.oplus.systemui.volume.manager.VolumeSupplyExportApi") }
+            catch (_: ClassNotFoundException) { return }
+        val show = try { api.getDeclaredMethod("showVolumePanel", Int::class.javaPrimitiveType) }
+            catch (_: NoSuchMethodException) { return }
+        val impl = runtime.type("com.oplus.systemui.volume.OplusVolumeDialogImpl")
+        val display = impl.declaredMethods.single {
+            it.name == "showH" && it.parameterCount == 3 && it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                it.parameterTypes[1] == Boolean::class.javaPrimitiveType && Runnable::class.java.isAssignableFrom(it.parameterTypes[2])
+        }
+        // Old OEM repositories can still receive keys after destroy(). Gate by the active
+        // AOSP session, not the identity of the most recently created mixer.
+        runtime.hook("volume:mixer-display", display) { chain ->
+            if (chain.getArg(2) == null && synchronized(sessions) { sessions.values.any { it.nativeActive() } })
+                null else chain.proceed()
+        }
+        runtime.module.deoptimize(display)
+        val callbacks = runtime.type("com.oplus.systemui.volume.repository.OplusVolumeRepository\$mControllerCallbackH\$1")
+        callbacks.declaredMethods.filter { it.name == "onShowRequested" || it.name == "onVolumeKeyStateChange" }
+            .forEach { runtime.module.deoptimize(it) }
+        // Keep delivering state updates, but do not open a sidebar on top of the expanded mixer.
+        val showing = impl.getDeclaredMethod("isShowing").apply { isAccessible = true }
+        val mixerView = runtime.field(impl, "mOplusVolumeDialogView")
+        val dismissing = mixerView.type.getDeclaredMethod("isDismissing").apply { isAccessible = true }
+        val producer = runtime.type("com.android.systemui.volume.dialog.domain.interactor.VolumeDialogCallbacksInteractor\$VolumeDialogEventModelProducer")
+        val request = producer.getDeclaredMethod("onShowRequested", Int::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        runtime.hook("volume:mixer-expanded", request) { chain ->
+            if (appDialog.showing) return@hook null
+            val mixer = synchronized(sessions) { sessions.values.singleOrNull()?.mixer }
+            if (mixer != null && showing.invoke(mixer) == true && dismissing.invoke(mixerView.get(mixer)) != true)
+                null else chain.proceed()
+        }
+        runtime.module.deoptimize(request)
+        runtime.hook("volume:external-panel", show) { chain ->
+            if (chain.getArg(0) in listOf(0, 1) && runtime.enabled(NativeFeatureOptions.VOLUME_PANEL)) {
+                runCatching {
+                    HotReload.onMain {
+                        synchronized(sessions) { sessions.values.singleOrNull() }?.prepareMixer()
+                    }
+                }.onFailure { runtime.error("App volume initialization failed", it.cause ?: it) }
+            }
+            chain.proceed()
+        }
+        runtime.module.deoptimize(show)
+        // The window accepts touches only on views registered by the AOSP binders.
+        val model = runtime.type("com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel")
+        val bounds = model.getDeclaredMethod("addTouchableBounds", Array<View>::class.java,
+            runtime.type("kotlin.coroutines.Continuation"))
+        runtime.hook("volume:mixer-bounds", bounds) { chain ->
+            val views = chain.getArg(0) as Array<*>
+            val more = views.singleOrNull() as? ImageButton ?: return@hook chain.proceed()
+            if (more.id != resource(more.resources, "id", "volume_dialog_settings")) return@hook chain.proceed()
+            val button = (more.parent as? LinearLayout)?.findViewWithTag<View>(appVolumeTag)
+                ?: return@hook chain.proceed()
+            chain.proceed(arrayOf(arrayOf<View>(more, button), chain.getArg(1)))
+        }
+        runtime.module.deoptimize(runtime.type("com.android.systemui.volume.dialog.settings.ui.binder.VolumeDialogSettingsButtonViewBinder\$bind\$1")
+            .getDeclaredMethod("invokeSuspend", Any::class.java))
+        showPanel = show
+    }
+
+    private fun addAppVolumeButton(dialog: Dialog) {
+        val context = dialog.context
+        val keyguard = context.getSystemService(KeyguardManager::class.java) ?: return
+        if (keyguard.isKeyguardLocked || Settings.System.getInt(context.contentResolver, "multi_app_volume_switch", 0) != 1) return
+        val res = context.resources
+        val more = dialog.findViewById<ImageButton>(resource(res, "id", "volume_dialog_settings")) ?: return
+        val buttons = more.parent as? LinearLayout ?: return
+        if (buttons.findViewWithTag<View>(appVolumeTag) != null) return
+        val visibility = AospVolumeGraph.field(dialog, "visibilityInteractor")
+        val dismiss = visibility.javaClass.getMethod("dismissDialog", Int::class.javaPrimitiveType)
+        val button = ImageButton(context).apply {
+            tag = appVolumeTag
+            background = more.background?.constantState?.newDrawable(res, context.theme)?.mutate()
+            setPadding(more.paddingLeft, more.paddingTop, more.paddingRight, more.paddingBottom)
+            scaleType = more.scaleType
+            imageTintList = more.imageTintList
+            setImageResource(resource(res, "drawable", "ic_music_note"))
+            contentDescription = context.getString(resource(res, "string", "volume_adjust_for_app"))
+            fun open(retry: Boolean) {
+                if (HotReload.retired || keyguard.isKeyguardLocked || !dialog.isShowing) return
+                runCatching {
+                    val session = synchronized(sessions) { sessions.values.singleOrNull() }
+                    session?.prepareMixer()
+                    if (session?.mixer?.let { appDialog.open(dialog, it) } == true) {
+                        dismiss.invoke(visibility, 1)
+                        return@runCatching
+                    }
+                    // On cold start the repository populates playback rows on its worker thread.
+                    if (retry && session?.mixer != null) {
+                        postDelayed({ open(false) }, 180)
+                        return@runCatching
+                    }
+                    val result = showPanel?.invoke(null, 1) ?: return@runCatching
+                    if (result.javaClass.getMethod("getSuccess").invoke(result) == true) dismiss.invoke(visibility, 1)
+                }.onFailure { runtime.error("App volume panel failed", it.cause ?: it) }
+            }
+            setOnClickListener { open(true) }
+        }
+        buttons.addView(button, buttons.indexOfChild(more), LinearLayout.LayoutParams(more.layoutParams))
     }
 
     private fun installCallbacks() {
@@ -191,13 +307,16 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         private val dialogType = runtime.type("com.android.systemui.plugins.VolumeDialog")
         private val main = Handler(Looper.getMainLooper())
         private var stock: Any? = null
+        var mixer: Any? = null
         private var failed = false
         private var destroyed = false
         private var initArgs: Array<out Any?>? = null
         private var ownedScope: Any? = null
         private var originalScope: Any? = null
 
-        fun snapshot() = arrayOf(native, host, initArgs)
+        // Reuse the host-owned mixer: init registers controller callbacks that OEM destroy
+        // does not unregister. Registering them again duplicates every hardware key event.
+        fun snapshot() = arrayOf(native, host, initArgs, mixer)
 
         fun start(args: Array<out Any?>, startNative: () -> Unit) {
             if (destroyed || initArgs != null) return
@@ -206,8 +325,26 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
         }
 
         private fun startStock() {
-            stock = stockFactory()
-            initArgs?.let { dialogType.methods.single { it.name == "init" }.invoke(stock, *it) }
+            stock = mixer ?: createStock()
+            mixer = null
+        }
+
+        fun nativeActive() = ownedScope != null && !failed && !destroyed
+
+        fun prepareMixer() {
+            if (destroyed || failed || stock != null || mixer != null || initArgs == null) return
+            mixer = createStock()
+        }
+
+        private fun createStock(): Any {
+            val dialog = stockFactory()
+            try {
+                dialogType.methods.single { it.name == "init" }.invoke(dialog, *requireNotNull(initArgs))
+                return dialog
+            } catch (error: Exception) {
+                runCatching { dialogType.getMethod("destroy").invoke(dialog) }
+                throw error
+            }
         }
 
         fun close() {
@@ -216,7 +353,10 @@ internal class AospVolumeHook(private val runtime: NativeFeatures) {
             try {
                 if (stock != null) dialogType.getMethod("destroy").invoke(stock)
                 else if (initArgs != null) destroyNative()
-            } finally { cancelScope() }
+            } finally {
+                try { if (!HotReload.retired) mixer?.let { dialogType.getMethod("destroy").invoke(it) } }
+                finally { mixer = null; cancelScope() }
+            }
         }
 
         private fun fallback(error: Throwable) {
