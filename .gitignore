@@ -10,3 +10,4 @@ keystore.properties
 *.keystore
 /release-notes.md
 __pycache__/
+/tests/

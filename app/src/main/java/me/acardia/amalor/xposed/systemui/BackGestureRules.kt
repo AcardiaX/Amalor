@@ -54,6 +54,7 @@ internal class BackCornerScope {
 internal class BackGestureRouteSlot<T : Any> {
     private var original: T? = null
     private var selected: T? = null
+    val inUse get() = selected != null
 
     fun replace(native: T, replacement: T): T {
         original = native

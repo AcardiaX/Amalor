@@ -33,6 +33,9 @@ internal class BackGestureHapticsHook(private val r: NativeFeatures) {
         val state = r.field(panel, "currentState")
         val updatePanel = panel.getDeclaredMethod("updateArrowState", state.type, Boolean::class.javaPrimitiveType)
         val perform = View::class.java.getDeclaredMethod("performHapticFeedback", Int::class.javaPrimitiveType)
+        val vibrationObserverType = r.type("com.oplus.systemui.navigationbar.observer.SwipeSideGestureBackVibrateObserver")
+        val getBackVibration = vibrationObserverType.getMethod("getSwipeSideEnableBackVibrate")
+        val vibrationObserver by lazy { vibrationObserverType.getField("INSTANCE").get(null) }
         val methods = listOf(helper.getDeclaredMethod("doVibrateCustomized", Context::class.java,
             Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType), helper.getDeclaredMethod("performKeyboardTouchFeedback"))
 
@@ -65,7 +68,11 @@ internal class BackGestureHapticsHook(private val r: NativeFeatures) {
             val current = feedback.get() ?: return@hook chain.proceed()
             val effect = chain.getArg(0) as Int
             if (emitting.get() == true || current.view !== chain.thisObject || !current.nativeAosp ||
-                current.scheme != 1 || effect !in 23..24) return@hook chain.proceed()
+                effect !in HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE..HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE)
+                return@hook chain.proceed()
+            // The AOSP panel bypasses the ColorOS navigation observer consulted by SideGestureNavView.
+            if (getBackVibration.invoke(vibrationObserver) != 1) return@hook false
+            if (current.scheme != 1) return@hook chain.proceed()
             // ColorOS has a single activation pulse; the AOSP deactivation pulse is not added.
             if (effect == HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE || emit(current.view, false)) true else chain.proceed()
         }

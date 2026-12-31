@@ -6,6 +6,7 @@ import android.graphics.Path;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import me.acardia.amalor.xposed.HookLog;
+import me.acardia.amalor.xposed.HotReload;
 import me.acardia.amalor.BrightnessOptions;
 import me.acardia.amalor.NetworkTypeOptions;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,7 +20,7 @@ public final class ClipBrightnessHook {
     public static void install(XposedModule module, ClassLoader loader) throws Exception {
         android.content.SharedPreferences preferences = module.getRemotePreferences(NetworkTypeOptions.GROUP);
         AtomicBoolean enabled = new AtomicBoolean(preferences.getBoolean(BrightnessOptions.ENABLED, BrightnessOptions.DEFAULT_ENABLED));
-        preferences.registerOnSharedPreferenceChangeListener((prefs, key) -> {
+        HotReload.listen(preferences, (prefs, key) -> {
             if (key == null || BrightnessOptions.ENABLED.equals(key)) {
                 enabled.set(prefs.getBoolean(BrightnessOptions.ENABLED, BrightnessOptions.DEFAULT_ENABLED));
             }

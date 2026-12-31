@@ -1,10 +1,17 @@
 <resources>
+    <string name="config_system_framework">System framework</string>
+    <string name="config_volume_key_controls">Volume key controls</string>
+    <string name="screen_off_volume_tracks">Skip tracks with the screen off</string>
+    <string name="screen_off_volume_tracks_desc">Hold the volume keys to switch tracks while the screen is off</string>
     <!-- App-defined COUI colors -->
     <string name="config_settings_app">Settings</string>
     <string name="config_permission_manager">Permission manager</string>
     <string name="app_theme_group">Icons</string>
     <string name="app_theme_own_icon">Ignore system theme colors</string>
     <string name="app_theme_own_icon_desc">Prevent the system from overriding icons and colors</string>
+    <string name="config_ota_card_group">OTA card</string>
+    <string name="config_ota_card_customize">Customize OTA card</string>
+    <string name="config_ota_card_customize_desc">Customize the OTA card in About phone</string>
     <string name="restart_settings_app">Restart Settings?</string>
     <string name="restart_permission_manager">Restart Permission manager?</string>
     <!-- Wallpaper & personalization -->
@@ -44,6 +51,7 @@
     <string name="expand_settings">Expand</string>
     <string name="collapse_settings">Collapse</string>
     <string name="settings_log_level">Log level</string>
+    <string name="config_debug">Debug</string>
     <string name="log_level_info">Information</string>
     <string name="log_level_debug">Debug</string>
     <string name="log_level_off">Off</string>
@@ -59,6 +67,8 @@
     <string name="restart_scopes">Restart the following scopes?</string>
     <string name="config_native_volume">Native volume panel</string>
     <string name="config_native_volume_desc">Use the native volume panel</string>
+    <string name="config_native_flashlight">Native flashlight panel</string>
+    <string name="config_native_flashlight_desc">Use the native flashlight panel</string>
     <string name="config_native_clipboard">Native clipboard</string>
     <string name="config_native_clipboard_desc">Force enable the native clipboard</string>
     <!-- Status bar: battery -->
@@ -93,14 +103,53 @@
     <!-- Settings -->
     <string name="settings_about">About</string>
     <string name="settings_about_amalor">About Amalor</string>
+    <string name="about_next_shapes">Show next shapes</string>
     <string name="settings_app_version">App version: %1$s</string>
     <string name="about">About</string><string name="back">Back</string><string name="about_source_code">View source code</string><string name="about_source_code_desc">View the source code on GitHub</string><string name="about_telegram">Join Telegram group</string><string name="about_telegram_desc">Get software updates and latest news</string><string name="about_open_source_license">Open source licenses</string><string name="about_open_source_license_desc">View third-party open source libraries and licenses</string><string name="no_license_text">No license text available</string><string name="visit_home_page">Visit home page</string><string name="close">Close</string>
     
     <!-- Settings -->
     <string name="settings_personalization">Personalization</string>
+    <string name="settings_theme_settings">Theme settings</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_dynamic_color_desc">Use the system accent color</string>
+    <string name="seed_purple">Purple</string>
+    <string name="seed_pink">Pink</string>
+    <string name="seed_red">Red</string>
+    <string name="seed_orange">Orange</string>
+    <string name="seed_amber">Amber</string>
+    <string name="seed_yellow">Yellow</string>
+    <string name="seed_lime">Lime</string>
+    <string name="seed_olive">Olive</string>
+    <string name="seed_green">Green</string>
+    <string name="seed_teal">Teal</string>
+    <string name="seed_cyan">Cyan</string>
+    <string name="seed_sky">Sky blue</string>
+    <string name="seed_blue">Blue</string>
+    <string name="seed_indigo">Indigo</string>
+    <string name="seed_violet">Violet</string>
+    <string name="seed_slate">Blue grey</string>
+    <string name="seed_brown">Brown</string>
+    <string name="seed_grey">Grey</string>
+    <string name="settings_theme_settings_desc">Change this app\'s theme</string>
+    <string name="settings_configuration">Configuration</string>
     <string name="settings_theme_mode">Theme mode</string>
     <string name="settings_palette_style">Palette style</string>
     <string name="settings_color_spec">Color specification</string>
+    <string name="settings_hide_launcher_icon">Hide launcher icon</string>
+    <string name="settings_hide_launcher_icon_desc">Hide the app icon from the launcher</string>
+    <string name="settings_hide_launcher_icon_failed">Could not change launcher icon visibility.</string>
+
+    <string name="about_more_information">More information</string>
+    <string name="about_support_development">Support development</string>
+    <string name="about_support_development_desc">Want to treat the developer? QωQ</string>
+    <string name="about_support_wechat">WeChat</string>
+    <string name="about_support_alipay">Alipay</string>
+    <string name="about_wechat_reward_qrcode">WeChat donation QR code</string>
+    <string name="about_alipay_support_instructions">Heads up! Please send the Alipay red packet code and any additional details to the developer in a private message.</string>
+    <string name="about_support_decline">No, thanks</string>
+    <string name="about_support_confirm">Got it</string>
+    <string name="about_support_declined">😭 Aww, no!</string>
+    <string name="about_support_thanks">🥰 Thank you!</string>
     
     
     <!-- Theme mode options -->
@@ -133,6 +182,8 @@
     <string name="config_enable_modification">Enable modification</string>
     <string name="config_network_type_options">Settings</string>
     <string name="config_show_separately">Separate display</string>
+    <string name="config_network_type_on_left">Show on the left</string>
+    <string name="config_network_type_on_left_desc">Show the network type to the left of the signal bars</string>
     <string name="config_show_separately_desc">Move the signal type to the right of the signal</string>
     <string name="config_bold_style">Use bold style</string>
     <string name="config_bold_style_desc">Change the font weight to Bold</string>

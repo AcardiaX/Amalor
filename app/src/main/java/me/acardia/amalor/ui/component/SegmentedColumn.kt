@@ -1,7 +1,12 @@
 package me.acardia.amalor.ui.component
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,17 +45,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
-import kotlin.math.roundToInt
 
 private val CornerRadius = 16.dp
 private val ConnectionRadius = 5.dp
@@ -78,7 +85,7 @@ fun rememberExpandableItemShape(expanded: Boolean, pressed: Boolean): Shape {
 @Immutable
 internal data class SegmentedItem(
     val key: Any?,
-    val visible: Boolean,
+    val animatedVisibility: Boolean?,
     val customTopPadding: Dp? = null,
     val forceFlatTop: Boolean = false,
     val forceFlatBottom: Boolean = false,
@@ -90,7 +97,7 @@ class SegmentedColumnScope internal constructor() {
 
     fun item(
         key: Any? = null,
-        animatedVisibility: Boolean = true,
+        animatedVisibility: Boolean? = null,
         topPadding: Dp? = null,
         forceFlatTop: Boolean = false,
         forceFlatBottom: Boolean = false,
@@ -98,7 +105,7 @@ class SegmentedColumnScope internal constructor() {
     ) {
         items += SegmentedItem(
             key = key ?: items.size,
-            visible = animatedVisibility,
+            animatedVisibility = animatedVisibility,
             customTopPadding = topPadding,
             forceFlatTop = forceFlatTop,
             forceFlatBottom = forceFlatBottom,
@@ -127,8 +134,8 @@ fun SegmentedColumn(
             )
         }
 
-        val firstVisible = items.indexOfFirst { it.visible }
-        val lastVisible = items.indexOfLast { it.visible }
+        val firstVisible = items.indexOfFirst { it.animatedVisibility != false }
+        val lastVisible = items.indexOfLast { it.animatedVisibility != false }
         items.forEachIndexed { index, item ->
             key(item.key ?: index) {
                 val topRadius = if (item.forceFlatTop) 0.dp else if (index == firstVisible) CornerRadius else ConnectionRadius
@@ -136,35 +143,43 @@ fun SegmentedColumn(
                 val shape = remember(topRadius, bottomRadius) {
                     RoundedCornerShape(topRadius, topRadius, bottomRadius, bottomRadius)
                 }
-                val progress = animateFloatAsState(
-                    if (item.visible) 1f else 0f,
-                    MaterialTheme.motionScheme.defaultEffectsSpec(),
-                    label = "segmented_visibility",
-                )
-                val topPadding = animateDpAsState(
-                    item.customTopPadding ?: if (index == firstVisible) 0.dp else ListItemDefaults.SegmentedGap,
-                    MaterialTheme.motionScheme.defaultSpatialSpec(),
-                    label = "segmented_top_padding",
-                )
-                Box(
-                    Modifier
-                        .layout { measurable, constraints ->
-                            val gap = (topPadding.value.toPx() * progress.value.coerceIn(0f, 1f))
-                                .roundToInt().coerceIn(0, constraints.maxHeight)
-                            val child = measurable.measure(constraints.offset(vertical = -gap))
-                            layout(child.width, child.height + gap) { child.placeRelative(0, gap) }
-                        }
-                        .graphicsLayer {
-                            alpha = progress.value
-                        },
-                ) {
-                    CompositionLocalProvider(LocalSegmentedItemShape provides shape) {
-                        item.content(shape)
+                val gap = item.customTopPadding ?: if (index == firstVisible) 0.dp else ListItemDefaults.SegmentedGap
+                CompositionLocalProvider(LocalSegmentedItemShape provides shape) {
+                    val visible = item.animatedVisibility
+                    if (visible == null) {
+                        Box(Modifier.padding(top = gap)) { item.content(shape) }
+                    } else {
+                        AnimatedSegment(visible, gap) { item.content(shape) }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AnimatedSegment(visible: Boolean, gap: Dp, content: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(motion.fastSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(motion.fastEffectsSpec()),
+        exit = shrinkVertically(motion.fastEffectsSpec(), shrinkTowards = Alignment.Top) + fadeOut(motion.fastEffectsSpec()),
+    ) {
+        val focusManager = LocalFocusManager.current
+        var focused by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) { if (!visible && focused) focusManager.clearFocus() }
+        Box(
+            Modifier.padding(top = gap).onFocusChanged { focused = it.hasFocus }.focusGroup()
+                .semantics { if (!visible) hideFromAccessibility() },
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun NavigationItem(title: String, shape: Shape, onClick: () -> Unit) {
+    BaseWidget(title = title, shape = shape, onClick = onClick, trailingContent = {
+        androidx.compose.material3.Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null)
+    })
 }
 
 @Composable

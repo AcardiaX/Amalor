@@ -37,6 +37,7 @@ import me.acardia.amalor.R
 import me.acardia.amalor.BuildConfig
 import me.acardia.amalor.ui.component.BaseWidget
 import me.acardia.amalor.ui.component.SegmentedColumn
+import me.acardia.amalor.ui.component.SettingMenuItem
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -49,6 +50,8 @@ fun HomeScreen(
     moduleVersion: String? = null,
     activePrivilegeSource: String? = null,
     deviceName: String = "${Build.MANUFACTURER} ${Build.MODEL}",
+    logLevel: Int = 0,
+    onLogLevelChange: (Int) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -107,6 +110,30 @@ fun HomeScreen(
                                 "${moduleVersion ?: stringResource(R.string.privilege_unknown)} (${activePrivilegeSource ?: stringResource(R.string.privilege_unknown)})"
                             } else "${stringResource(R.string.not_installed)} (${activePrivilegeSource ?: stringResource(R.string.privilege_unknown)})",
                             shape = shape,
+                        )
+                    }
+                }
+            }
+
+            item {
+                SegmentedColumn(
+                    title = stringResource(R.string.config_debug),
+                    contentPadding = PaddingValues(horizontal = 0.dp),
+                ) {
+                    item { shape ->
+                        val levels = listOf(
+                            stringResource(R.string.log_level_info),
+                            stringResource(R.string.log_level_debug),
+                            stringResource(R.string.log_level_off),
+                        )
+                        SettingMenuItem(
+                            title = stringResource(R.string.settings_log_level),
+                            description = levels[logLevel.coerceIn(0, 2)],
+                            iconRes = R.drawable.ic_log_level,
+                            values = levels,
+                            selected = logLevel,
+                            shape = shape,
+                            onSelected = onLogLevelChange,
                         )
                     }
                 }

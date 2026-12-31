@@ -5,15 +5,16 @@ import android.content.res.ColorStateList
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Rect
+import android.graphics.Matrix
+import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.AnimatedVectorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
-import android.view.Display
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -21,6 +22,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -44,6 +46,13 @@ internal class NotificationAppearanceHook(
     private val tintColor = r.field(background, "mTintColor")
     private val setTint = background.getDeclaredMethod("setTint", Int::class.javaPrimitiveType)
     private val topRadius = row.getMethod("getTopCornerRadius")
+    private val onKeyguard = r.field(row, "mOnKeyguard")
+    private val statusController = r.field(row, "mStatusBarStateController")
+    private val statusState = r.type("com.android.systemui.plugins.statusbar.StatusBarStateController").getMethod("getState")
+    private val rowExtension = r.field(row, "mRowEx")
+    private val inHeadsUpWindow = r.type("com.oplus.systemui.statusbar.notification.row.OplusExpandableNotificationRowExImpl")
+        .getDeclaredMethod("isHeadsUpView")
+    private var stackProgress: ((View) -> Float)? = null
     private val expandColorSetters by lazy {
         listOf("setDefaultTextColor", "setHighlightTextColor", "setDefaultPillColor", "setHighlightPillColor")
             .map { expandButton.getMethod(it, Int::class.javaPrimitiveType) }
@@ -59,43 +68,55 @@ internal class NotificationAppearanceHook(
     private val surfaceOwners = WeakHashMap<View, WeakReference<View>>()
     private val surfaceProxies = WeakHashMap<View, WeakReference<Any>>()
     private val surfaceDefaults = WeakHashMap<View, WeakReference<Drawable>>()
+    private val groupBackgrounds = WeakHashMap<View, GroupBackground>()
+    private val overlayBackgrounds = WeakHashMap<View, GroupBackground>()
+    private val groupListeners = WeakHashMap<View, View.OnAttachStateChangeListener>()
+    private val snapshotListeners = WeakHashMap<View, WeakReference<View.OnAttachStateChangeListener>>()
+    private var clipGroupBackground: ((View, Canvas) -> Int?)? = null
+    private var refreshGroupBackground: ((View) -> Unit)? = null
     private val names = WeakHashMap<View, ResourceName>()
     private val drawing = ThreadLocal<View?>()
     private val repaintingText = ThreadLocal<Boolean>()
     private val buildingHeader = ThreadLocal<HeaderFill?>()
+    private val capturing = ThreadLocal<Boolean>()
     private val disabledState = intArrayOf(-android.R.attr.state_enabled)
     private val defaultState = intArrayOf()
+    private val pressedState = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed)
+    private val focusedState = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused)
+    private val hoveredState = intArrayOf(android.R.attr.state_enabled, android.R.attr.state_hovered)
 
     private enum class ControlKind { Action, GroupButton, Pill, Handle }
     private data class ResourceName(val id: Int, val namespace: String, val name: String)
     private class TextBinding(val role: NotificationAppearanceRules.TextRole, owner: View) {
         val owner = WeakReference(owner)
     }
-    private class PillDrawable : GradientDrawable() {
-        override fun onBoundsChange(bounds: Rect) {
-            super.onBoundsChange(bounds)
-            cornerRadius = minOf(bounds.width(), bounds.height()).coerceAtLeast(0) / 2f
-        }
-    }
     private class Control(val kind: ControlKind, owner: View) {
         var owner = WeakReference(owner)
-        val fill = PillDrawable()
+        val fill = GradientDrawable().apply { cornerRadius = Float.MAX_VALUE }
         val drawable: Drawable = if (kind == ControlKind.Action || kind == ControlKind.GroupButton)
             RippleDrawable(ColorStateList.valueOf(Color.TRANSPARENT), fill,
-                PillDrawable().apply { setColor(Color.WHITE) }) else fill
+                GradientDrawable().apply { cornerRadius = Float.MAX_VALUE; setColor(Color.WHITE) }) else fill
         var rippleColor: Int? = null
         var strokeColor: Int? = null
         var strokeWidth = 0
     }
-    private class HeaderFill(owner: View) {
+    private class HeaderFill(owner: View, val drawable: GradientDrawable = GradientDrawable()) {
         val owner = WeakReference(owner)
-        val drawable = GradientDrawable()
         var radius = Float.NaN
+    }
+    private class GroupBackground(owner: View, overlay: View, children: View) {
+        val owner = WeakReference(owner)
+        val overlay = WeakReference(overlay)
+        val children = WeakReference(children)
+        val transform = Matrix()
+        val inverse = Matrix()
+        val path = Path()
+        var clipsChildren = false
+        var suppressOverlay = false
     }
 
     private fun active(view: View): Boolean {
-        val display = view.display
-        return r.enabled(key) && (display == null || display.state == Display.STATE_ON)
+        return r.enabled(key) && NotificationAppearanceRules.materialDisplayState(view.display?.state)
     }
 
     private fun ownerOf(view: View): View? {
@@ -111,7 +132,17 @@ internal class NotificationAppearanceHook(
     private fun materialView(view: View): Boolean = active(view) && (ownerOf(view) != null || controls.containsKey(view) ||
         name(view).let { NotificationAppearanceRules.groupCollapseButton(it.namespace, it.name) })
 
-    private fun cardColor(owner: View): Int = colors(owner.context).surfaceContainer
+    private fun opaqueCard(owner: View) = row.isInstance(owner) && NotificationAppearanceRules.opaqueCard(
+            onKeyguard.getBoolean(owner), statusController.get(owner)?.let { statusState.invoke(it) as Int },
+            rowExtension.get(owner)?.let { inHeadsUpWindow.declaringClass.isInstance(it) && inHeadsUpWindow.invoke(it) == true } == true)
+
+    private fun cardColor(owner: View): Int {
+        val palette = colors(owner.context)
+        if (opaqueCard(owner)) return ColorUtils.setAlphaComponent(palette.surfaceContainer, 255)
+        val progress = if (row.isInstance(owner)) stackProgress?.invoke(owner) ?: 0f else 0f
+        return if (progress <= 0f) palette.inactive else ColorUtils.blendARGB(palette.inactive,
+            ColorUtils.setAlphaComponent(palette.surfaceContainer, 255), progress.coerceIn(0f, 1f))
+    }
 
     private fun disableBlur(proxy: Any, view: View) {
         if (surfaceProxies[view]?.get() !== proxy) surfaceProxies[view] = WeakReference(proxy)
@@ -126,7 +157,7 @@ internal class NotificationAppearanceHook(
             fill.clearColorFilter()
             surfaceDefaults[view] = WeakReference(fill)
         }
-        val color = cardColor(owner)
+        val color = if (overlayBackgrounds[view]?.suppressOverlay == true) Color.TRANSPARENT else cardColor(owner)
         if (fill.color?.defaultColor != color) fill.setColor(color)
     }
 
@@ -169,16 +200,54 @@ internal class NotificationAppearanceHook(
         view.isForceDarkAllowed = false
         if (fill.colorFilter != null) fill.clearColorFilter()
         if (tintColor.getInt(view) != color || fill.color?.defaultColor != color) setTint.invoke(view, color)
+        prepareFeedback(view, owner)
         surfaceProxies[view]?.get()?.let { disableBlur(it, view) }
         return true
     }
 
+    private fun prepareFeedback(view: View, owner: View) {
+        val layers = customBackground.get(view) as? LayerDrawable ?: return
+        if (layers.numberOfLayers < 2) return
+        val feedback = layers.getDrawable(1) as? GradientDrawable ?: return
+        val foreground = colors(owner.context).onInactive
+        val pressed = ColorUtils.setAlphaComponent(foreground, 26)
+        val hovered = ColorUtils.setAlphaComponent(foreground, 20)
+        val current = feedback.color
+        // The OEM's "stateful" tint resources can be plain opaque colors. They must not
+        // paint a second card over translucent SE1 in the resting/expanding state.
+        if (current == null || current.defaultColor != Color.TRANSPARENT ||
+            current.getColorForState(pressedState, Color.TRANSPARENT) != pressed ||
+            current.getColorForState(focusedState, Color.TRANSPARENT) != pressed ||
+            current.getColorForState(hoveredState, Color.TRANSPARENT) != hovered) {
+            feedback.setTintList(null)
+            feedback.clearColorFilter()
+            feedback.setColor(ColorStateList(arrayOf(disabledState, pressedState, focusedState, hoveredState, defaultState),
+                intArrayOf(Color.TRANSPARENT, pressed, pressed, hovered, Color.TRANSPARENT)))
+        }
+    }
+
     fun install() {
+        HotReload.whenIdle { snapshotListeners.keys.none { it.isAttachedToWindow } }
+        HotReload.onRetire {
+            groupListeners.forEach { (view, listener) -> view.removeOnAttachStateChangeListener(listener) }
+            snapshotListeners.toMap().forEach { (view, listener) -> listener.get()?.onViewDetachedFromWindow(view) }
+        }
+        HotReload.save("notifications.roots") { roots.keys.toTypedArray() }
+        HotReload.save("notifications.headers") { headerFills.map { (view, fill) -> arrayOf(view, fill.owner.get(), fill.drawable) }.toTypedArray() }
+        HotReload.save("notifications.controls") { controls.map { (view, binding) -> arrayOf(view, binding.kind.name, binding.owner.get()) }.toTypedArray() }
+        HotReload.save("notifications.text") { synchronized(texts) { texts.map { (view, binding) ->
+            arrayOf(view, binding.role.name, binding.owner.get())
+        }.toTypedArray() } }
         val failures = mutableListOf<String>()
         for ((name, install) in listOf<Pair<String, () -> Unit>>(
             "backgrounds" to ::installBackgrounds,
             "content lifecycle" to ::installContent,
+            "wake repaint" to ::installWakeRepaint,
+            "AOD text colors" to ::installAodTextColors,
             "heads-up handle" to ::installHeadsUp,
+            "fullscreen heads-up" to ::installFullscreenHeadsUp,
+            "long-press snapshot" to ::installLongPress,
+            "shade bottom stack" to ::installShadeStack,
             "groups" to ::installGroups,
             "group transitions" to ::installGroupTransitions,
             "expand controls" to ::installExpandControls,
@@ -191,6 +260,23 @@ internal class NotificationAppearanceHook(
             if (name == "backgrounds" || name == "content lifecycle") failures += name
         }
         check(failures.isEmpty()) { "Notification core unavailable: ${failures.joinToString()}" }
+        (HotReload.previous("notifications.headers") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, owner, drawable) ->
+            if (view is View && owner is View && drawable is GradientDrawable) {
+                val fill = HeaderFill(owner, drawable)
+                headerFills[view] = fill
+                surfaceOwners[view] = WeakReference(owner)
+                rowHeaders.getOrPut(owner) { mutableListOf() }.add(WeakReference(fill))
+            }
+        }
+        (HotReload.previous("notifications.controls") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, kind, owner) ->
+            if (view is View && owner is View) ControlKind.entries.find { it.name == kind }?.let { control(view, it, owner) }
+        }
+        (HotReload.previous("notifications.roots") as? Array<*>)?.filterIsInstance<View>()?.forEach(::register)
+        (HotReload.previous("notifications.text") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, role, owner) ->
+            if (view is TextView && owner is View) NotificationAppearanceRules.TextRole.entries.find { it.name == role }?.let {
+                bindText(view, it, owner)
+            }
+        }
     }
 
     private fun installSpotlight() {
@@ -209,14 +295,22 @@ internal class NotificationAppearanceHook(
             val view = chain.thisObject as View
             val owner = ownerOf(view)
             if (owner != null && active(owner) && base(view) != null)
-                chain.proceed(arrayOf(cardColor(owner))) else chain.proceed()
+                chain.proceed(arrayOf(cardColor(owner))).also { prepareFeedback(view, owner) } else chain.proceed()
         }
         val draw = background.getDeclaredMethod("onDraw", Canvas::class.java)
         r.hook("notification-appearance:background-draw", draw) { chain ->
             val view = chain.thisObject as View
             val previous = drawing.get()
             drawing.set(view.takeIf { prepareBackground(it) })
-            try { chain.proceed() } finally { if (previous == null) drawing.remove() else drawing.set(previous) }
+            val canvas = chain.getArg(0) as Canvas
+            var save: Int? = null
+            try {
+                if (drawing.get() != null && capturing.get() != true) save = clipGroupBackground?.invoke(view, canvas)
+                chain.proceed()
+            } finally {
+                save?.let(canvas::restoreToCount)
+                if (previous == null) drawing.remove() else drawing.set(previous)
+            }
         }
         r.hook("notification-appearance:disable-local-blur", setBlurEnabled) { chain ->
             val view = proxyView.invoke(chain.thisObject) as? View
@@ -246,6 +340,16 @@ internal class NotificationAppearanceHook(
             fallback
         }
         val extension = r.type("com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp")
+        val effect = extension.getDeclaredMethod("drawClickEffectIfNeed", Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Canvas::class.java)
+        val effectView = extension.getMethod("getBgView")
+        r.hook("notification-appearance:no-duplicate-press-effect", effect) { chain ->
+            val view = effectView.invoke(chain.thisObject) as View
+            // OEM material mode forces the night-mode highlight even on light SE1.
+            // Our state layer already supplies press/focus feedback.
+            if (materialView(view)) null else chain.proceed()
+        }
+        r.module.deoptimize(effect)
         val materialColor = extension.getDeclaredMethod("setDrawableMaterialColor")
         r.hook("notification-appearance:background-material-color", materialColor) { chain ->
             if (drawing.get() != null) null else chain.proceed()
@@ -265,7 +369,19 @@ internal class NotificationAppearanceHook(
 
     private fun register(view: View) {
         roots[view] = Unit
+        if (row.isInstance(view)) refreshGroupBackground?.invoke(view)
         watch(view, ::tintTree)
+    }
+
+    private fun installWakeRepaint() {
+        // A RemoteViews update while the display is off can consume its one-shot pre-draw
+        // without binding any labels. Waking need not cause a layout or a new inflation.
+        val wake = r.type("com.android.systemui.keyguard.WakefulnessLifecycle")
+            .getDeclaredMethod("dispatchFinishedWakingUp")
+        r.hook("notification-appearance:wake", wake) { chain ->
+            chain.proceed().also { refresh() }
+        }
+        r.module.deoptimize(wake)
     }
 
     private fun installContent() {
@@ -325,6 +441,126 @@ internal class NotificationAppearanceHook(
         if (node == null || !active(owner)) return
         repaintingText.set(true)
         try { bindText(view, binding.role, owner) } finally { repaintingText.remove() }
+    }
+
+    private fun installShadeStack() {
+        val expandable = r.type("com.android.systemui.statusbar.notification.row.ExpandableView")
+        val progress = r.type("com.oplus.systemui.notification.stackednotification.transformer.NotificationStackedProgressTransformer")
+            .getDeclaredMethod("getCurrProgress", expandable).apply { isAccessible = true }
+        stackProgress = { progress.invoke(null, it) as Float }
+        val algorithm = r.type("com.oplus.systemui.notification.lockscreen.stack.algorithm.DynamicStackAlgorithm")
+        val dimens = r.type("com.oplus.systemui.notification.lockscreen.stack.algorithm.DynamicStackDimens")
+        val flag = Boolean::class.javaPrimitiveType
+        val scalar = Float::class.javaPrimitiveType
+        val fade = try {
+            algorithm.getDeclaredMethod("updateStackedViewAlpha", flag, expandable, scalar, scalar, flag, flag, dimens, expandable)
+        } catch (_: NoSuchMethodException) {
+            algorithm.getDeclaredMethod("updateStackedViewAlpha", flag, expandable, scalar, scalar, flag, dimens, expandable)
+        }
+        val state = expandable.getDeclaredMethod("getViewState")
+        val alpha = state.returnType.getMethod("getAlpha")
+        val setAlpha = state.returnType.getMethod("setAlpha", Float::class.javaPrimitiveType, String::class.java)
+        r.hook("notification-appearance:shade-stack-fade", fade) { chain ->
+            chain.proceed().also {
+                val owner = chain.getArg(1) as View
+                if (row.isInstance(owner) && active(owner) && !opaqueCard(owner)) {
+                    val target = state.invoke(owner)
+                    val native = alpha.invoke(target) as Float
+                    val adjusted = NotificationAppearanceRules.stackFade(native)
+                    if (adjusted != native) setAlpha.invoke(target, adjusted, "Amalor.shadeStack")
+                }
+            }
+        }
+        r.module.deoptimize(fade)
+        algorithm.declaredMethods.filter { it.name == "apply" }.forEach { r.module.deoptimize(it) }
+
+        // cardColor already follows stack progress. The OEM mask has a different corner contour.
+        val rowBackground = r.type("com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp")
+        val children = r.type("com.oplus.systemui.statusbar.notification.stack.NotificationChildrenContainerExtImp")
+        for ((extension, getter) in listOf(rowBackground to "getBgView", children to "getNotificationChildrenContainer")) {
+            val host = extension.getMethod(getter)
+            val mask = extension.getDeclaredMethod("getStackedNotificationMaskColor")
+            r.hook("notification-appearance:shade-stack-mask:${extension.simpleName}", mask) { chain ->
+                val color = chain.proceed() as Int
+                if (color == Color.TRANSPARENT) return@hook color
+                val view = host.invoke(chain.thisObject) as? View ?: return@hook color
+                // Snapshots and AOD also read the row's stored color outside background drawing.
+                if (extension == rowBackground && drawing.get() !== view) return@hook color
+                val owner = ownerOf(view) ?: return@hook color
+                if (active(owner) && !opaqueCard(owner)) Color.TRANSPARENT else color
+            }
+        }
+        // Row draw is deoptimized in installBackgrounds; the header reads its mask via a supplier.
+        r.module.deoptimize(r.type("${children.name}\$NotificationHeaderMaskColorDrawable").getDeclaredMethod("draw", Canvas::class.java))
+        r.module.deoptimize(r.type("${children.name}\$\$ExternalSyntheticLambda0").getDeclaredMethod("invoke"))
+    }
+
+    private fun installAodTextColors() {
+        val wrapper = r.type("com.oplus.systemui.notification.aod.notification.TextViewAodWrapper")
+        val wrappedView = r.field(wrapper, "view")
+        val model = r.type("com.oplus.systemui.notification.aod.notification.TextAodColor")
+        val end = r.field(model, "end")
+        val current = r.field(model, "curr")
+
+        fun prepare(owner: Any?): TextView? {
+            if (!r.enabled(key)) return null
+            // The OEM reuses this wrapper for several views; resolve its current view every time.
+            val view = wrappedView.get(owner) as? TextView ?: return null
+            val binding = synchronized(texts) { texts[view] }
+            val notification = ownerOf(view) ?: binding?.owner?.get()?.takeIf { root ->
+                var node: View? = view
+                while (node != null && node !== root) node = node.parent as? View
+                node === root
+            } ?: return null
+            val id = name(view)
+            val role = binding?.role ?: NotificationAppearanceRules.textRole(id.namespace, id.name, false, false)
+                ?: return null
+            bindText(view, role, notification)
+            return view
+        }
+        for (name in listOf("setOnKeyguard", "setHeadsUp", "setHeadsUpAnimatingAway")) {
+            val method = row.getDeclaredMethod(name, Boolean::class.javaPrimitiveType)
+            r.hook("notification-appearance:surface-context:$name", method) { chain ->
+                chain.proceed().also { if (r.enabled(key)) register(chain.thisObject as View) }
+            }
+            r.module.deoptimize(method)
+        }
+
+        val create = wrapper.declaredMethods.single {
+            it.name == "createAodColor" && it.returnType == model &&
+                it.parameterTypes.contentEquals(arrayOf(Int::class.javaPrimitiveType))
+        }
+        r.hook("notification-appearance:aod-text-target", create) { chain ->
+            val view = prepare(chain.thisObject) ?: return@hook chain.proceed()
+            val color = view.currentTextColor
+            chain.proceed().also { value ->
+                if (value != null) end.setInt(value, color)
+            }
+        }
+        val update = wrapper.getDeclaredMethod("updateColor", model, Float::class.javaPrimitiveType)
+        r.hook("notification-appearance:aod-text-update", update) { chain ->
+            val view = prepare(chain.thisObject) ?: return@hook chain.proceed()
+            val value = chain.getArg(0)
+            // The native endpoint is fixed white. Pair it with the notification's material role,
+            // including theme updates while dozing, rather than fighting a white setter each frame.
+            if (end.getInt(value) != view.currentTextColor) end.setInt(value, view.currentTextColor)
+            chain.proceed().also {
+                // A normal-display text hook can also apply a newer palette during the transition.
+                if (current.getInt(value) != view.currentTextColor) current.setInt(value, view.currentTextColor)
+            }
+        }
+        val restore = wrapper.getDeclaredMethod("restoreColor", model)
+        r.hook("notification-appearance:aod-text-restore", restore) { chain ->
+            val view = prepare(chain.thisObject) ?: return@hook chain.proceed()
+            // For these labels normal and AOD roles intentionally agree. The OEM restore check
+            // treats that equality as an error, so restore the current material role directly.
+            current.setInt(chain.getArg(0), view.currentTextColor)
+            null
+        }
+        wrapper.declaredMethods.filter { it.name in setOf("createAodColor", "updateColor", "restoreColor") }
+            .forEach { r.module.deoptimize(it) }
+        r.type("com.oplus.systemui.notification.aod.notification.NotificationDetailColorChanger").declaredMethods
+            .filter { it.name.startsWith("changeAod") }.forEach { r.module.deoptimize(it) }
     }
 
     private fun installTextColors() {
@@ -435,10 +671,14 @@ internal class NotificationAppearanceHook(
     }
 
     private fun installMaterialWrappers() {
+        val mode = runCatching { r.type("com.oplus.systemui.notification.row.material.MaterialColorMode") }.getOrNull()
+        val transition = runCatching {
+            r.type("com.oplus.systemui.notification.row.material.NotificationColorTransitionPalette")
+        }.getOrNull()
         val progressWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.ProgressBarMaterialWrapper")
         for (name in listOf("applyMaterial", "applyNormal")) {
             val method = NotificationAppearanceRules.materialMethod(progressWrapper.methods, name,
-                Context::class.java, View::class.java, row) ?: continue
+                Context::class.java, View::class.java, row, mode) ?: continue
             r.hook("notification-appearance:progress-wrapper:$name", method) { chain ->
                 chain.proceed().also {
                     val owner = chain.getArg(2) as View
@@ -450,18 +690,28 @@ internal class NotificationAppearanceHook(
         }
         val textWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.TextViewMaterialWrapper")
         val hasBackground = textWrapper.declaredMethods.firstOrNull {
-            it.name == "hasParentWithBackground" && it.parameterTypes.contentEquals(arrayOf(View::class.java))
+            it.name == "hasParentWithBackground" && it.returnType == Boolean::class.javaPrimitiveType &&
+                java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                (it.parameterTypes.contentEquals(arrayOf(View::class.java, row)) ||
+                    it.parameterTypes.contentEquals(arrayOf(View::class.java)))
         }?.apply { isAccessible = true }
         val buttonWrapper = r.type("com.oplus.systemui.notification.row.material.wrapper.ButtonMaterialWrapper")
         for (type in listOf(textWrapper, buttonWrapper)) {
-            for (methodName in listOf("applyMaterial", "applyNormal")) {
+            for (methodName in listOf("applyMaterial", "applyNormal", "applyColorTransition")) {
                 val method = NotificationAppearanceRules.materialMethod(type.methods, methodName,
-                    Context::class.java, View::class.java, row) ?: continue
+                    Context::class.java, View::class.java, row,
+                    if (methodName == "applyColorTransition") transition else mode) ?: continue
                 r.hook("notification-appearance:wrapper:${type.simpleName}:$methodName", method) { chain ->
                     chain.proceed().also {
                         val owner = chain.getArg(2) as View
                         val view = chain.getArg(1) as? TextView ?: return@also
-                        if (active(owner) && (type == buttonWrapper || hasBackground?.invoke(null, view) == false)) {
+                        if (!active(owner)) return@also
+                        val safe = type == buttonWrapper || when (hasBackground?.parameterCount) {
+                            2 -> hasBackground.invoke(null, view, owner) == false
+                            1 -> hasBackground.invoke(null, view) == false
+                            else -> false
+                        }
+                        if (safe) {
                             val id = name(view)
                             val action = type == buttonWrapper && view.text.isNotEmpty()
                             if (action) control(view, ControlKind.Action, owner)
@@ -554,24 +804,142 @@ internal class NotificationAppearanceHook(
 
     private fun installGroupTransitions() {
         val overlay = r.type("com.oplus.systemui.statusbar.notification.stack.OplusNotificationChildrenContainerOverlayExImpl")
+        val getChildren = overlay.getMethod("getChildrenContainer")
+        val childrenType = r.type("com.android.systemui.statusbar.notification.stack.NotificationChildrenContainer")
+        val attachedChildren = childrenType.getDeclaredMethod("getAttachedChildren")
+        val backgroundView = r.field(row, "mBackgroundNormal")
+        val parentRow = row.getDeclaredMethod("getNotificationParent")
+        val overlayView = r.field(overlay, "overlayContainer")
+        val clipPath = r.type("com.oplus.systemui.statusbar.notification.row.menupanel.RoundClipView")
+            .getDeclaredMethod("getRoundClipPath").apply { isAccessible = true }
+        val toGlobal = View::class.java.getDeclaredMethod("transformMatrixToGlobal", Matrix::class.java).apply { isAccessible = true }
+        fun invalidateChildren(state: GroupBackground) {
+            state.children.get()?.let { container ->
+                (attachedChildren.invoke(container) as List<*>).forEach { child ->
+                    (backgroundView.get(child) as? View)?.invalidate()
+                }
+            }
+        }
+        fun updateBackgroundOwnership(state: GroupBackground) {
+            val view = state.overlay.get() ?: return
+            if (overlayBackgrounds[view] !== state) return
+            val owner = state.owner.get() ?: return
+            val translucent = active(owner) && Color.alpha(cardColor(owner)) < 255
+            val visible = translucent &&
+                view.isAttachedToWindow && view.isShown && view.alpha > 0f
+            // Before the split point the opaque overlay shrinks to the first child. Thereafter
+            // only its text fades: the child's background takes over at identical geometry.
+            state.clipsChildren = visible && view.alpha >= 0.999f
+            state.suppressOverlay = visible && !state.clipsChildren
+            surfaceDefaults[view]?.get()?.let { tintSurfaceDefault(view, it) }
+            view.invalidate()
+            invalidateChildren(state)
+        }
+        refreshGroupBackground = { owner ->
+            groupBackgrounds[owner]?.let(::updateBackgroundOwnership)
+            (parentRow.invoke(owner) as? View)?.let { groupBackgrounds[it] }?.let(::updateBackgroundOwnership)
+        }
+        clipGroupBackground = clip@ { view, canvas ->
+            val owner = ownerOf(view) ?: return@clip null
+            val parent = parentRow.invoke(owner) as? View ?: return@clip null
+            val state = groupBackgrounds[parent] ?: return@clip null
+            val cover = state.overlay.get() ?: return@clip null
+            if (overlayBackgrounds[cover] !== state || !state.clipsChildren) return@clip null
+            val saved = canvas.save()
+            try {
+                fun subtract(source: View, path: Path) {
+                    state.transform.reset()
+                    state.inverse.reset()
+                    toGlobal.invoke(source, state.transform)
+                    toGlobal.invoke(view, state.inverse)
+                    if (!state.inverse.invert(state.inverse)) return
+                    state.transform.postConcat(state.inverse)
+                    state.path.set(path)
+                    state.path.transform(state.transform)
+                    canvas.clipOutPath(state.path)
+                }
+                if (state.clipsChildren && cover.isAttachedToWindow && cover.isShown)
+                    subtract(cover, clipPath.invoke(cover) as Path)
+                // NotificationBackgroundView already clips mTopOverlap/mBottomOverlap.
+                // Subtracting sibling row outlines again cuts holes in the middle cards.
+                saved
+            } catch (error: Throwable) {
+                canvas.restoreToCount(saved)
+                throw error
+            }
+        }
         val autoBlur = r.type("com.oplusos.systemui.common.blurability.drawable.AutoBlurDrawable")
         val defaultDrawable = autoBlur.getDeclaredMethod("getDefaultDrawable")
         val flush = overlay.getDeclaredMethod("flushBackground", View::class.java, row, String::class.java)
+        fun bindOverlay(view: View, owner: View, children: View): GroupBackground {
+            surfaceOwners[view] = WeakReference(owner)
+            val state = overlayBackgrounds[view]?.takeIf { it.owner.get() === owner } ?: run {
+                val created = GroupBackground(owner, view, children)
+                val listener = object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = updateBackgroundOwnership(created)
+                    override fun onViewDetachedFromWindow(v: View) {
+                        created.clipsChildren = false
+                        created.suppressOverlay = false
+                        invalidateChildren(created)
+                    }
+                }
+                groupListeners.put(view, listener)?.let(view::removeOnAttachStateChangeListener)
+                view.addOnAttachStateChangeListener(listener)
+                created
+            }
+            groupBackgrounds[owner] = state
+            overlayBackgrounds[view] = state
+            return state
+        }
+        fun paintOverlay(view: View, state: GroupBackground) {
+            val wrapper = view.background
+            val fill = if (autoBlur.isInstance(wrapper)) defaultDrawable.invoke(wrapper) as? Drawable else wrapper
+            tintSurfaceDefault(view, fill)
+            register(view)
+            updateBackgroundOwnership(state)
+        }
         r.hook("notification-appearance:group-overlay-background", flush) { chain ->
             val view = chain.getArg(0) as? View ?: return@hook chain.proceed()
             val owner = chain.getArg(1) as View
             if (!active(owner)) return@hook chain.proceed()
-            // The animated clone is not a NotificationBackgroundView and can live outside
-            // the Row hierarchy. Register before its proxy is created, not on its first draw.
-            surfaceOwners[view] = WeakReference(owner)
-            chain.proceed().also {
-                val wrapper = view.background
-                val fill = if (autoBlur.isInstance(wrapper)) defaultDrawable.invoke(wrapper) as? Drawable else wrapper
-                tintSurfaceDefault(view, fill)
-                register(view)
-            }
+            // The clone can live outside its row. Register it before the OEM creates its proxy.
+            val state = bindOverlay(view, owner, getChildren.invoke(chain.thisObject) as View)
+            chain.proceed().also { paintOverlay(view, state) }
         }
         r.module.deoptimize(flush)
+        HotReload.save("notifications.groups") { overlayBackgrounds.map { (view, state) ->
+            arrayOf(view, state.owner.get(), state.children.get())
+        }.toTypedArray() }
+        (HotReload.previous("notifications.groups") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (view, owner, children) ->
+            if (view is View && owner is View && children is View) paintOverlay(view, bindOverlay(view, owner, children))
+        }
+        for (name in listOf("onGroupOverlayAlphaChange", "setOverlayVisibility", "onGroupExpandChanged", "onFinishedExpansionChange")) {
+            val argument = when (name) {
+                "onGroupOverlayAlphaChange" -> Float::class.javaPrimitiveType!!
+                "onGroupExpandChanged" -> Boolean::class.javaPrimitiveType!!
+                "onFinishedExpansionChange" -> Runnable::class.java
+                else -> String::class.java
+            }
+            val method = overlay.getDeclaredMethod(name, argument)
+            r.hook("notification-appearance:group-background-owner:$name", method) { chain ->
+                chain.proceed().also {
+                    (overlayView.get(chain.thisObject) as? View)?.let { overlayBackgrounds[it] }?.let(::updateBackgroundOwnership)
+                }
+            }
+            r.module.deoptimize(method)
+        }
+        r.module.deoptimize(overlay.getDeclaredMethod("onGroupExpansionProgressChange", Float::class.javaPrimitiveType))
+        val containerType = r.type("com.oplus.systemui.statusbar.notification.view.GroupOverlayContainerView")
+        val maskDrawer = r.field(containerType, "overlayMaskDrawer")
+        val draw = containerType.getDeclaredMethod("onDraw", Canvas::class.java)
+        r.hook("notification-appearance:group-no-duplicate-tint", draw) { chain ->
+            if (!materialView(chain.thisObject as View)) return@hook chain.proceed()
+            // Low-Gaussian mode draws the same fallback again as an OEM tint mask.
+            val saved = maskDrawer.get(chain.thisObject)
+            maskDrawer.set(chain.thisObject, null)
+            try { chain.proceed() } finally { maskDrawer.set(chain.thisObject, saved) }
+        }
+        r.module.deoptimize(draw)
         val attach = r.type("${overlay.name}\$createOverlayContainer\$2\$1")
             .getDeclaredMethod("onViewAttachedToWindow", View::class.java)
         r.module.deoptimize(attach)
@@ -663,6 +1031,25 @@ internal class NotificationAppearanceHook(
             .getDeclaredMethod("updateSectionHeaderColor"))
     }
 
+    private fun installFullscreenHeadsUp() {
+        val helper = try {
+            r.type("com.oplus.systemui.notification.interruption.fullscreenbanner.FullScreenBannerHelper")
+        } catch (_: ClassNotFoundException) { return }
+        val simple = helper.declaredMethods.singleOrNull {
+            it.name == "isSimpleBannerEnable" && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.map { type -> type.name } == listOf(
+                    "com.android.systemui.statusbar.notification.collection.NotificationEntry", "android.os.Bundle")
+        } ?: return
+        // The coordinator handles focus mode separately, before choosing the simplified banner.
+        // Declining that banner routes eligible entries to the regular HeadsUpViewBinder.
+        r.hook("notification-appearance:fullscreen-heads-up", simple) { chain ->
+            if (r.enabled(key)) false else chain.proceed()
+        }
+        r.module.deoptimize(simple)
+        r.type("com.oplus.systemui.statusbar.notification.collection.coordinator.OplusHeadsUpCoordinator")
+            .declaredMethods.filter { it.name == "bindForAsyncHeadsUp" }.forEach { r.module.deoptimize(it) }
+    }
+
     private fun installHeadsUp() {
         val extension = r.type("com.oplus.systemui.statusbar.notification.row.OplusExpandableNotificationRowExImpl")
         val drag = r.field(extension, "zoomDragView")
@@ -677,6 +1064,138 @@ internal class NotificationAppearanceHook(
             }
             r.module.deoptimize(method)
         }
+        // Material/AOD wrappers can tint either Drawable after the row lifecycle callbacks.
+        // View.draw runs before the background; ImageView.onDraw would be too late.
+        val draw = View::class.java.getDeclaredMethod("draw", Canvas::class.java)
+        r.hook("notification-appearance:handle-draw", draw) { chain ->
+            val view = chain.thisObject as View
+            val binding = controls[view]
+            if (binding?.kind == ControlKind.Handle && active(view))
+                control(view, ControlKind.Handle, binding.owner.get() ?: view)
+            chain.proceed()
+        }
+        r.module.deoptimize(draw)
+    }
+
+    private fun installLongPress() {
+        val cloner = r.type("com.oplus.systemui.statusbar.notification.row.menupanel.NotificationRowCloner")
+        val effect = cloner.declaredMethods.single { it.name == "withEffect" }
+        val blurType = blurProxy.getDeclaredMethod("getBlurType")
+        val noBlur = r.type("${blurProxy.name}\$BlurType\$BlurTypeNon").getField("INSTANCE").get(null)
+        r.hook("notification-appearance:snapshot-blur-type", blurType) { chain ->
+            val view = if (capturing.get() == true) proxyView.invoke(chain.thisObject) as? View else null
+            if (view != null && background.isInstance(view) && materialView(view)) noBlur else chain.proceed()
+        }
+        r.hook("notification-appearance:snapshot-solid-background", effect) { chain ->
+            val previous = capturing.get()
+            capturing.set(true)
+            try { chain.proceed() } finally {
+                if (previous == null) capturing.remove() else capturing.set(previous)
+            }
+        }
+        val companion = r.type("${cloner.name}\$Companion")
+        val capture = companion.getDeclaredMethod("captureCanvas", Canvas::class.java, row)
+        val backgroundView = r.field(row, "mBackgroundNormal")
+        val topOverlap = r.field(background, "mTopOverlap")
+        val bottomOverlap = r.field(background, "mBottomOverlap")
+        r.hook("notification-appearance:snapshot-full-card", capture) { chain ->
+            val owner = chain.getArg(1) as View
+            val view = backgroundView.get(owner) as? View
+            if (!active(owner) || view == null) return@hook chain.proceed()
+            val top = topOverlap.getInt(view)
+            val bottom = bottomOverlap.getInt(view)
+            topOverlap.setInt(view, 0)
+            bottomOverlap.setInt(view, 0)
+            view.invalidate()
+            try { chain.proceed() } finally {
+                topOverlap.setInt(view, top)
+                bottomOverlap.setInt(view, bottom)
+                view.invalidate()
+            }
+        }
+        // withEffect captures the complete material card. A second blur/base clone would
+        // either lose its fallback or composite the translucent fill twice.
+        val cloneBackground = r.type("${cloner.name}\$cloneBgIfNeed\$\$inlined\$doOnPreDraw\$1")
+        val origin = r.field(cloneBackground, "\$originView\$inlined")
+        val run = cloneBackground.getDeclaredMethod("run")
+        r.hook("notification-appearance:snapshot-no-duplicate-background", run) { chain ->
+            val owner = origin.get(chain.thisObject) as? View
+            if (owner != null && active(owner)) null else chain.proceed()
+        }
+        listOf(blurType, effect, capture, run).forEach { r.module.deoptimize(it) }
+
+        val backdrops = listOf(
+            "com.oplus.systemui.notification.row.menupanel.overlay.OverlayMenuPanelView",
+            "com.oplus.systemui.statusbar.notification.row.menupanel.NotificationMenuPanelView",
+        ).mapNotNull { name ->
+            try {
+                r.field(r.type(name), "backgroundView").takeIf { View::class.java.isAssignableFrom(it.type) }
+            } catch (_: ReflectiveOperationException) { null }
+        }
+        check(backdrops.isNotEmpty()) { "No supported notification menu backdrop" }
+        val content = cloner.getDeclaredMethod("cloneContent", row, ImageView::class.java,
+            r.type("kotlin.coroutines.jvm.internal.ContinuationImpl"))
+        r.hook("notification-appearance:snapshot-handoff", content) { chain ->
+            chain.proceed().also {
+                val owner = chain.getArg(0) as? View ?: return@also
+                val image = chain.getArg(1) as? ImageView ?: return@also
+                if (!active(owner)) return@also
+                val alpha = Color.alpha(cardColor(owner))
+                if (alpha !in 1..254) return@also
+                fun attach() {
+                    val clone = image.parent as? View ?: return
+                    val menu = clone.parent ?: return
+                    val backdrop = backdrops.firstOrNull { it.declaringClass.isInstance(menu) }?.get(menu) as? View ?: return
+                    val live = backgroundView.get(owner) as? View ?: return
+                    if (image.drawable != null && live.isAttachedToWindow)
+                        handOffSnapshot(live, image, clone, backdrop, alpha)
+                }
+                if (image.isAttachedToWindow) attach() else {
+                    val listener = object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) { onViewDetachedFromWindow(v); attach() }
+                        override fun onViewDetachedFromWindow(v: View) {
+                            v.removeOnAttachStateChangeListener(this)
+                            snapshotListeners.remove(v)
+                        }
+                    }
+                    image.addOnAttachStateChangeListener(listener)
+                    snapshotListeners[image] = WeakReference(listener)
+                }
+            }
+        }
+        r.module.deoptimize(content)
+        cloner.declaredMethods.filter { it.name == "clone" && it.parameterTypes.firstOrNull() == row }
+            .forEach { r.module.deoptimize(it) }
+    }
+
+    private fun handOffSnapshot(live: View, image: ImageView, clone: View, backdrop: View, fillAlpha: Int) {
+        val original = live.transitionAlpha
+        val observer = image.viewTreeObserver
+        val draw = ViewTreeObserver.OnPreDrawListener {
+            // The popup and shade are separate windows. Use the native scrim's actual progress
+            // for both directions, including a dismissal halfway through opening.
+            val share = backdrop.alpha.coerceIn(0f, 1f)
+            if (image.alpha != share) image.alpha = share
+            val alpha = original * NotificationAppearanceRules.liveCardShare(fillAlpha, share * clone.alpha.coerceIn(0f, 1f))
+            if (live.transitionAlpha != alpha) live.transitionAlpha = alpha
+            true
+        }
+        val cleanup = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                live.removeOnAttachStateChangeListener(this)
+                image.removeOnAttachStateChangeListener(this)
+                snapshotListeners.remove(image)
+                if (observer.isAlive) observer.removeOnPreDrawListener(draw)
+                live.transitionAlpha = original
+                image.alpha = 1f
+            }
+        }
+        live.addOnAttachStateChangeListener(cleanup)
+        image.addOnAttachStateChangeListener(cleanup)
+        snapshotListeners[image] = WeakReference(cleanup)
+        draw.onPreDraw()
+        observer.addOnPreDrawListener(draw)
     }
 
     private fun updateHeader(fill: HeaderFill) {
@@ -699,8 +1218,14 @@ internal class NotificationAppearanceHook(
         val color = when (kind) {
             ControlKind.Action -> Color.TRANSPARENT
             ControlKind.GroupButton -> palette.inactive
-            ControlKind.Handle -> palette.onInactive
+            ControlKind.Handle -> palette.onSecondary
             else -> palette.inactiveIcon
+        }
+        if (kind == ControlKind.Handle) {
+            // A scene tint can live on the Drawable even when View.backgroundTintList is null.
+            fill.setTintList(null)
+            if (fill.colorFilter != null) fill.clearColorFilter()
+            if (value.drawable.alpha != 255) value.drawable.alpha = 255
         }
         if (fill.color?.defaultColor != color) fill.setColor(color)
         if (kind == ControlKind.Action) {
@@ -711,8 +1236,7 @@ internal class NotificationAppearanceHook(
                 value.strokeColor = palette.outlineVariant
             }
         }
-        // LayerDrawable mutation can recreate GradientDrawable children from ConstantState,
-        // losing PillDrawable.onBoundsChange. Synchronize the real content and ripple mask.
+        // A LayerDrawable can recreate children from ConstantState; update its actual mask too.
         val radius = minOf(view.width, view.height).coerceAtLeast(0) / 2f
         if (radius > 0f && layers != null) for (index in 0 until layers.numberOfLayers) {
             (layers.getDrawable(index) as? GradientDrawable)?.let { layer ->
@@ -731,8 +1255,8 @@ internal class NotificationAppearanceHook(
         }
         view.isForceDarkAllowed = false
         if (view is ImageView) tintImage(view, when {
+            kind == ControlKind.Handle -> color
             !view.isEnabled -> palette.disabledIcon
-            kind == ControlKind.Handle -> palette.onInactive
             else -> palette.onInactive
         })
     }

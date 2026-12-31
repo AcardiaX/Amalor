@@ -65,6 +65,8 @@ public final class PackageUpdateHook {
         Object disposal = loader.loadClass(
                 "androidx.compose.ui.platform.ViewCompositionStrategy$DisposeOnViewTreeLifecycleDestroyed")
                 .getField("INSTANCE").get(null);
+        java.util.Set<Activity> liveCompositions = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+        me.acardia.amalor.xposed.HotReload.INSTANCE.whenIdle(() -> liveCompositions.stream().allMatch(Activity::isDestroyed));
 
         module.hook(activity.getDeclaredMethod("onCreate", Bundle.class))
                 .setId("amalor-package-update-appearance")
@@ -154,6 +156,7 @@ public final class PackageUpdateHook {
                                     }
                                 });
                         composeView.getMethod("setContent", function).invoke(replacement, contentLambda);
+                        liveCompositions.add(host);
                         indicatorGroup.addView(replacement, new FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
                         indicatorGroup.addView(centeredIcon, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));

@@ -12,6 +12,7 @@ import android.view.SurfaceControl
 import android.view.View
 import androidx.core.graphics.ColorUtils
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.Executor
@@ -260,6 +261,7 @@ internal class QsPanelBlurHook(private val r: NativeFeatures, private val surfac
             }
         }
         fun schedule() {
+            if (HotReload.retired) return
             if (Looper.myLooper() != Looper.getMainLooper()) { main.post { requestFrame?.invoke() }; return }
             if (!pending) { pending = true; Choreographer.getInstance().postFrameCallback(frame) }
         }
@@ -365,8 +367,21 @@ internal class QsPanelBlurHook(private val r: NativeFeatures, private val surfac
             } else chain.proceed()
         }
         val listener = Consumer<Boolean> { main.post { schedule() } }
+        val removeListener = crossType.getDeclaredMethod("removeListener", Consumer::class.java)
         crossType.getDeclaredMethod("addListener", Executor::class.java, Consumer::class.java)
             .invoke(cross, Executor { main.post(it) }, listener)
+        HotReload.onRetire {
+            removeListener.invoke(cross, listener)
+            main.removeCallbacksAndMessages(null)
+            if (pending) Choreographer.getInstance().removeFrameCallback(frame)
+            clear()
+        }
+
+        HotReload.save("qs.shadeControllers") { arrayOf(scrim.get(), synchronized(depths) { depths.keys.toTypedArray() }) }
+        (HotReload.previous("qs.shadeControllers") as? Array<*>)?.let {
+            scrim = WeakReference(it[0])
+            (it[1] as? Array<*>)?.filterNotNull()?.forEach { depth -> depths[depth] = Unit }
+        }
         listOf(applyWindowBg, update, doFrame, bind, position, typedPosition, raw, instantCollapse, focus, gauss, amount, draw,
             scrimViewExt.getDeclaredMethod("setBlurAndScaleAmount", Float::class.javaPrimitiveType, String::class.java),
         ).forEach { r.module.deoptimize(it) }

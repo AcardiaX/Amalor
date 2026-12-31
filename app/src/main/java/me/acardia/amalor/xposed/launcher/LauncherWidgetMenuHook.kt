@@ -21,7 +21,7 @@ import java.util.stream.Stream
 /** ONextBox's native factory + scoped ColorOS 17 widget-cell binder. */
 internal class LauncherWidgetMenuHook(private val r: LauncherIconRuntime) {
     private val actions = WeakHashMap<Any, Boolean>()
-    private val sheets = WeakHashMap<Any, Boolean>()
+    private val sheets = WeakHashMap<View, Boolean>()
     private val opening = ThreadLocal<MutableList<View>?>()
     private val enabled get() = r.enabled(LauncherIconOptions.WIDGETS)
     @Volatile private var widgetIconId = 0
@@ -29,6 +29,7 @@ internal class LauncherWidgetMenuHook(private val r: LauncherIconRuntime) {
     private lateinit var cellBinding: Method
 
     fun install() {
+        me.acardia.amalor.xposed.HotReload.whenIdle { synchronized(sheets) { sheets.keys.none { it.isAttachedToWindow } } }
         val launcher = r.type("com.android.launcher.Launcher")
         val item = r.type("com.android.launcher3.model.data.ItemInfo")
         val workspace = r.type("com.android.launcher3.model.data.WorkspaceItemInfo")

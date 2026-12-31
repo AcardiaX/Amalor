@@ -16,7 +16,7 @@ public final class TileAnimationHook {
         SharedPreferences preferences = module.getRemotePreferences(NetworkTypeOptions.GROUP);
         AtomicBoolean disabled = new AtomicBoolean(preferences.getBoolean(
                 AnimationOptions.DISABLE_TILE_ANIMATIONS, AnimationOptions.DEFAULT_DISABLED));
-        preferences.registerOnSharedPreferenceChangeListener((prefs, key) -> {
+        me.acardia.amalor.xposed.HotReload.listen(preferences, (prefs, key) -> {
             if (key == null || AnimationOptions.DISABLE_TILE_ANIMATIONS.equals(key)) {
                 disabled.set(prefs.getBoolean(AnimationOptions.DISABLE_TILE_ANIMATIONS,
                         AnimationOptions.DEFAULT_DISABLED));

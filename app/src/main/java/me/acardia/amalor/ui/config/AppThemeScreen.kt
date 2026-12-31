@@ -21,6 +21,8 @@ fun AppThemeScreen(
     target: AppThemeTarget,
     enabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
+    otaCardCustomized: Boolean = false,
+    onOtaCardCustomizedChange: (Boolean) -> Unit = {},
     canRestart: Boolean,
     onRestart: () -> Boolean,
     onBack: () -> Unit,
@@ -57,6 +59,20 @@ fun AppThemeScreen(
                         checked = enabled,
                         onCheckedChange = onEnabledChange,
                     )
+                }
+            }
+            if (target == AppThemeTarget.SETTINGS) {
+                SegmentedColumn(title = stringResource(R.string.config_ota_card_group)) {
+                    item { shape ->
+                        SwitchWidget(
+                            title = stringResource(R.string.config_ota_card_customize),
+                            description = stringResource(R.string.config_ota_card_customize_desc),
+                            icon = painterResource(R.drawable.ic_ota_card),
+                            shape = shape,
+                            checked = otaCardCustomized,
+                            onCheckedChange = onOtaCardCustomizedChange,
+                        )
+                    }
                 }
             }
         }

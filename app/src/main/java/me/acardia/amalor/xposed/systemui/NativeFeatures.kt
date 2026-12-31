@@ -7,6 +7,7 @@ import io.github.libxposed.api.XposedModule
 import me.acardia.amalor.NativeFeatureOptions
 import me.acardia.amalor.NetworkTypeOptions
 import me.acardia.amalor.xposed.HookLog
+import me.acardia.amalor.xposed.HotReload
 import me.acardia.amalor.xposed.CachedBooleanPreferences
 import java.lang.reflect.Executable
 import java.lang.reflect.Field
@@ -17,17 +18,19 @@ internal class NativeFeatures(val module: XposedModule, val loader: ClassLoader)
     private val flags = CachedBooleanPreferences(preferences)
     // These hooks own drawables, observers and window effects. UI selection is persisted live,
     // but one process uses one material mode; install/render decisions share this startup value.
-    private val materialAtStartup = preferences.getBoolean(NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE, false)
+    private val materialAtStartup = HotReload.previous("materialAtStartup") as? Boolean
+        ?: preferences.getBoolean(NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE, false)
+    init { HotReload.save("materialAtStartup") { materialAtStartup } }
     private val installed = mutableSetOf<String>()
 
-    fun enabled(key: String) = if (key == NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE) materialAtStartup else flags.get(key)
+    fun enabled(key: String) = !HotReload.retired && if (key == NativeFeatureOptions.QS_TILE_NATIVE_APPEARANCE) materialAtStartup else flags.get(key)
 
     fun install(key: String, action: () -> Unit) = install(key, enabled(key), action)
 
     fun install(key: String, active: Boolean, action: () -> Unit) {
         if (!active || key in installed) return
         runCatching(action).onSuccess { installed += key; info("Installed $key") }
-            .onFailure { HookLog.write(module, Log.ERROR, "Amalor", "Native feature unavailable: $key", it) }
+            .onFailure { HotReload.installFailed(it); HookLog.write(module, Log.ERROR, "Amalor", "Native feature unavailable: $key", it) }
     }
 
     fun hook(key: String, target: Executable, action: (XposedInterface.Chain) -> Any?) {
@@ -36,7 +39,7 @@ internal class NativeFeatures(val module: XposedModule, val loader: ClassLoader)
         target.isAccessible = true
         module.hook(target).setId("amalor-native:$key")
             .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-            .intercept(XposedInterface.Hooker(action))
+            .intercept { chain -> if (HotReload.retired) chain.proceed() else action(chain) }
         installed += key
     }
 

@@ -15,6 +15,7 @@ import android.util.LruCache
 import android.view.View
 import io.github.libxposed.api.XposedInterface
 import me.acardia.amalor.LauncherIconOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
@@ -38,7 +39,7 @@ internal class LauncherNotificationDotColorHook(private val r: LauncherIconRunti
     private val filters = LruCache<Int, PorterDuffColorFilter>(128)
     private val drawingSource = ThreadLocal<IconSource>()
     private val emptySource = IconSource(null, null)
-    private val worker by lazy {
+    private val worker = lazy {
         Executors.newSingleThreadExecutor { task ->
             Thread({
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -57,6 +58,13 @@ internal class LauncherNotificationDotColorHook(private val r: LauncherIconRunti
     private data class IconSource(val bitmap: Bitmap?, val host: View?)
 
     fun install() {
+        HotReload.onRetire {
+            if (worker.isInitialized()) {
+                worker.value.shutdownNow()
+                check(worker.value.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS))
+            }
+            main.removeCallbacksAndMessages(null)
+        }
         r.install("dot-color:badge-binding", key) {
             for (name in listOf(bubbleType.name, "com.android.launcher3.OplusBubbleTextView")) {
                 r.type(name).declaredMethods.filter { it.name == "applyDotState" && it.parameterCount == 2 }.forEach { method ->
@@ -236,7 +244,7 @@ internal class LauncherNotificationDotColorHook(private val r: LauncherIconRunti
             if (!current.complete && host != null) current.waitingViews[host] = Unit
             current
         }
-        if (created) worker.execute {
+        if (created && !HotReload.retired) worker.value.execute {
             val palette = runCatching { extractPalette(bitmap) }
                 .onFailure { r.failure("Generate icon Monet palette", it) }.getOrNull()
             main.post {

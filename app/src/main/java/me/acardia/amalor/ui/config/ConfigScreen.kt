@@ -30,6 +30,7 @@ import me.acardia.amalor.ui.component.SegmentedColumn
 fun ConfigScreen(
     modifier: Modifier = Modifier,
     outerPadding: PaddingValues = PaddingValues(0.dp),
+    onOpenSystemFramework: () -> Unit = {},
     onOpenSystemUi: () -> Unit = {},
     onOpenLauncher: () -> Unit = {},
     onOpenWeType: () -> Unit = {},
@@ -51,6 +52,7 @@ fun ConfigScreen(
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding + outerPadding, overscrollEffect = null) {
             item {
                 SegmentedColumn(title = stringResource(R.string.config_apps_group)) {
+                    item { shape -> BaseWidget(title = stringResource(R.string.config_system_framework), shape = shape, description = "android", icon = painterResource(R.drawable.ic_system), onClick = onOpenSystemFramework) }
                     item { shape -> BaseWidget(title = stringResource(R.string.config_system_ui), shape = shape, description = stringResource(R.string.config_system_ui_package), icon = painterResource(R.drawable.ic_systemui), onClick = onOpenSystemUi) }
                     item { shape -> BaseWidget(title = stringResource(R.string.config_launcher), shape = shape, description = "com.android.launcher", icon = painterResource(R.drawable.ic_home), onClick = onOpenLauncher) }
                     item { shape -> BaseWidget(title = stringResource(R.string.config_uxdesign), shape = shape, description = WallpaperColorOptions.PACKAGE_NAME, icon = painterResource(R.drawable.ic_uxdesign), onClick = onOpenWallpaperColors) }

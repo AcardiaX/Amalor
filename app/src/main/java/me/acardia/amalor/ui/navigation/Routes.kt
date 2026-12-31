@@ -6,6 +6,7 @@ import top.yukonga.miuix.kmp.nav.core.NavKey
 @Serializable
 sealed interface AmalorRoute : NavKey {
     @Serializable data object Main : AmalorRoute
+    @Serializable data object SystemFramework : AmalorRoute
     @Serializable data object SystemUiStyle : AmalorRoute
     @Serializable data object ControlCenter : AmalorRoute
     @Serializable data object Launcher : AmalorRoute
@@ -20,5 +21,6 @@ sealed interface AmalorRoute : NavKey {
     @Serializable data object BackGesture : AmalorRoute
     @Serializable data object NetworkTypeIcon : AmalorRoute
     @Serializable data object About : AmalorRoute
+    @Serializable data object ThemeSettings : AmalorRoute
     @Serializable data object Licenses : AmalorRoute
 }

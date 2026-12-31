@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.telephony.SubscriptionManager
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.reflect.Method
 import java.util.WeakHashMap
 
@@ -43,6 +44,15 @@ internal class DataSimSignalHook(private val r: NativeFeatures) {
         val method = controller.getDeclaredMethod("setNewMobileIconSubIds", List::class.java)
         val context = r.field(controller, "mContext")
         update = method
+        HotReload.save("dataSim") { synchronized(controllers) { controllers.map { (host, entry) -> arrayOf(host, entry.source.toIntArray()) }.toTypedArray() } }
+        HotReload.onRetire {
+            receiverContext?.unregisterReceiver(receiver)
+            receiverContext = null
+            main.removeCallbacksAndMessages(null)
+            synchronized(controllers) { controllers.entries.map { it.key to it.value } }.forEach { (host, entry) ->
+                if (entry.rendered != entry.source) method.invoke(host, ArrayList(entry.source))
+            }
+        }
         r.hook("data-sim:independent-icons", method) { chain ->
             val target = requireNotNull(chain.thisObject)
             val source = (chain.getArg(0) as? List<*>)?.map {
@@ -58,11 +68,15 @@ internal class DataSimSignalHook(private val r: NativeFeatures) {
             chain.proceed(arrayOf(selected)).also { attach((context.get(target) as Context).applicationContext) }
         }
         r.module.deoptimize(method)
+        (HotReload.previous("dataSim") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (host, ids) ->
+            method.invoke(host, ArrayList((ids as IntArray).toList()))
+        }
     }
 
     private fun dataSubId(): Int = runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }.getOrDefault(-1)
 
     private fun attach(context: Context) {
+        if (HotReload.retired) return
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post { attach(context) }; return }
         if (receiverContext != null) return
         runCatching {

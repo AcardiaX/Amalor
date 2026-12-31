@@ -34,7 +34,7 @@ class LauncherHomePredictionHook(module: XposedModule, loader: ClassLoader) {
         val begin = LauncherCompatibilityRules.backBegin(type, motion)
         val animator = begin.declaringClass
         val callback = begin.parameterTypes[1]
-        val callbackOwner = callback.declaredFields.single { it.type == type }.apply { isAccessible = true }
+        val callbackOwner = requireNotNull(LauncherCompatibilityRules.backOwner(callback, type))
         val bounds = r.field(type, layout.bounds)
         val initialTouch = r.field(type, layout.touch)
         val current = r.field(type, layout.current)
@@ -56,7 +56,7 @@ class LauncherHomePredictionHook(module: XposedModule, loader: ClassLoader) {
         val motionTouchY = motion.getDeclaredMethod("getTouchY")
         val progress = event.getDeclaredMethod("getProgress")
         val touchY = event.getDeclaredMethod("getTouchY")
-        require(callbackOwner.type == type && bounds.type == Rect::class.java &&
+        require(bounds.type == Rect::class.java &&
             initialTouch.type == PointF::class.java && current.type == RectF::class.java && crop.type == Rect::class.java)
         require(listOf(sessionProgress, currentRadius).all { it.type == Float::class.javaPrimitiveType })
         require(WeakReference::class.java.isAssignableFrom(launcherReference.type))
@@ -100,13 +100,13 @@ class LauncherHomePredictionHook(module: XposedModule, loader: ClassLoader) {
         }
         r.hook("back:home-update", update) { chain ->
             val listener = if (callbackUpdate != null) chain.thisObject else animatorCallback!!.get(chain.thisObject)
-            val owner = listener?.let(callbackOwner::get) ?: return@hook chain.proceed()
+            val owner = listener?.let(callbackOwner::get)?.takeIf(type::isInstance) ?: return@hook chain.proceed()
             if (synchronized(gestures) { gestures[owner] } != true) return@hook chain.proceed()
             val value = if (callbackUpdate != null) {
                 val input = chain.getArg(0) ?: return@hook chain.proceed()
                 Frame(owner, progress.invoke(input) as Float, edge.invoke(input) as Int, touchY.invoke(input) as Float)
             } else {
-                // 17.5.4 inlines the BackEvent callback into the animator's float dispatcher.
+                // 17.5.4 and 17.5.5 inline the BackEvent callback into the animator's float dispatcher.
                 // That dispatcher constructs BackEvent with animatedValue / 100, before OEM easing.
                 val input = animatorMotion!!.get(chain.thisObject) ?: return@hook chain.proceed()
                 Frame(owner, LauncherCompatibilityRules.backProgress(chain.getArg(0) as Float),
@@ -118,7 +118,7 @@ class LauncherHomePredictionHook(module: XposedModule, loader: ClassLoader) {
         }
         r.hook("back:home-begin", begin) { chain ->
             val listener = chain.getArg(1) ?: return@hook chain.proceed()
-            val owner = callbackOwner.get(listener) ?: return@hook chain.proceed()
+            val owner = callbackOwner.get(listener)?.takeIf(type::isInstance) ?: return@hook chain.proceed()
             synchronized(gestures) {
                 gestures[owner] = r.enabled(NativeFeatureOptions.BACK_PANEL) && r.enabled(NativeFeatureOptions.BACK_PREDICTIVE_ANIMATION) &&
                     startEdge.invoke(chain.getArg(0)) in listOf(0, 1)

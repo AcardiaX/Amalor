@@ -33,6 +33,7 @@ internal class BackGesturePredictionHook(private val r: NativeFeatures) {
     }
 
     fun install() {
+        me.acardia.amalor.xposed.HotReload.whenIdle { synchronized(sessions) { sessions.isEmpty() } }
         val ext = r.type(packageName + "CrossBackAnimationExt")
         val backEvent = r.type("android.window.BackEvent")
         val motion = r.type("android.window.BackMotionEvent")
@@ -72,7 +73,7 @@ internal class BackGesturePredictionHook(private val r: NativeFeatures) {
                 val animator = chain.thisObject as ValueAnimator
                 session.animator = animator
                 animator.addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) { finish(session) }
+                    override fun onAnimationEnd(animation: Animator) { animation.removeListener(this); finish(session) }
                 })
             }
             chain.proceed()

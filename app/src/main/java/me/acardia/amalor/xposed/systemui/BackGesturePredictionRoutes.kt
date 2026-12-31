@@ -2,6 +2,7 @@ package me.acardia.amalor.xposed.systemui
 
 import android.util.SparseArray
 import me.acardia.amalor.NativeFeatureOptions
+import me.acardia.amalor.xposed.HotReload
 import java.lang.reflect.Method
 import java.util.WeakHashMap
 
@@ -43,6 +44,13 @@ internal class BackGesturePredictionRoutes(private val r: NativeFeatures) {
         val finish = controller.getDeclaredMethod("finishBackNavigation", Boolean::class.javaPrimitiveType)
         val request = ThreadLocal<Triple<Boolean, Boolean, Int>?>()
         val logged = hashSetOf<Int>()
+        HotReload.whenIdle { synchronized(registries) { registries.values.none { it.activitySlot.inUse || it.taskSlot.inUse } } }
+        HotReload.save("back.runners") { synchronized(registries) { registries.map { (host, routes) ->
+            arrayOf(host, routes.activity, routes.task)
+        }.toTypedArray() } }
+        (HotReload.previous("back.runners") as? Array<*>)?.filterIsInstance<Array<*>>()?.forEach { (host, activity, task) ->
+            if (host != null) registries[host] = Retained(activity, task)
+        }
 
         fun retain(owner: Any): Retained = synchronized(registries) {
             registries.getOrPut(owner) { Retained() }.also {

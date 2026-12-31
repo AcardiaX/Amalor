@@ -53,6 +53,13 @@ internal class AospBackPanelHook(private val runtime: NativeFeatures) {
     private class Binding(val stock: Any, val visual: Any, var lastEvent: Long, var destroyed: Boolean = false)
 
     fun install() {
+        me.acardia.amalor.xposed.HotReload.whenIdle { synchronized(lock) {
+            gestures.isEmpty() && panels.keys.all { state.get(it) === gone }
+        } }
+        me.acardia.amalor.xposed.HotReload.onRetire { synchronized(lock) {
+            panels.forEach { (target, binding) -> if (callback.get(target) === binding.visual) callback.set(target, binding.stock) }
+            panels.clear()
+        } }
         runtime.hook("back:destroy", panel.getDeclaredMethod("onDestroy")) { chain ->
             try { chain.proceed() } finally {
                 val owner = chain.thisObject
