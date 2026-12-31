@@ -88,6 +88,8 @@ internal object LauncherCompatibilityRules {
         BackLayout("r", "F", "y", "u", "w", "E", "j0", "C", "k", "h"),
         // Launcher 17.6.5: ym5.d passes x, i0 and t to the window transform.
         BackLayout("q", "E", "x", "t", "v", "D", "i0", "B", "k", "h"),
+        // Earlier builds with the same touch and launcher fields use different crop and radius fields.
+        BackLayout("q", "E", "r", "u", "v", "j0", "i0", "B", "k", "h"),
     )
 
     @Throws(NoSuchFieldException::class)
