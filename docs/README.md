@@ -33,7 +33,7 @@
 | 项目 | 版本 |
 | --- | --- |
 | JDK | 25 |
-| Gradle Wrapper | 9.9.3 |
+| Gradle Wrapper | 9.9.4 |
 | Android Gradle Plugin | 9.5.3 |
 | Kotlin | 2.5.0 |
 | Compile SDK | 37.2 |
