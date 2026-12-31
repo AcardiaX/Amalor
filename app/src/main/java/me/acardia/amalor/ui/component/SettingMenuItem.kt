@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 
 /** A setting row that opens the shared choice dialog and shows the current value as its summary. */
@@ -17,8 +16,7 @@ import androidx.compose.ui.res.painterResource
 internal fun SettingMenuItem(
     title: String,
     description: String,
-    icon: ImageVector? = null,
-    iconRes: Int? = null,
+    iconRes: Int,
     values: List<String>,
     selected: Int,
     shape: Shape,
@@ -30,8 +28,7 @@ internal fun SettingMenuItem(
     BaseWidget(
         title = title,
         description = disabledDescription ?: description,
-        icon = iconRes?.let { painterResource(it) },
-        iconVector = icon,
+        icon = painterResource(iconRes),
         shape = shape,
         enabled = enabled,
         onClick = if (enabled) ({ expanded = true }) else null,

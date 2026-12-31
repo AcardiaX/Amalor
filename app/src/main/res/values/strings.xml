@@ -110,6 +110,26 @@
     <!-- Settings -->
     <string name="settings_personalization">Personalization</string>
     <string name="settings_theme_settings">Theme settings</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_dynamic_color_desc">Use the system accent color</string>
+    <string name="seed_purple">Purple</string>
+    <string name="seed_pink">Pink</string>
+    <string name="seed_red">Red</string>
+    <string name="seed_orange">Orange</string>
+    <string name="seed_amber">Amber</string>
+    <string name="seed_yellow">Yellow</string>
+    <string name="seed_lime">Lime</string>
+    <string name="seed_olive">Olive</string>
+    <string name="seed_green">Green</string>
+    <string name="seed_teal">Teal</string>
+    <string name="seed_cyan">Cyan</string>
+    <string name="seed_sky">Sky blue</string>
+    <string name="seed_blue">Blue</string>
+    <string name="seed_indigo">Indigo</string>
+    <string name="seed_violet">Violet</string>
+    <string name="seed_slate">Blue grey</string>
+    <string name="seed_brown">Brown</string>
+    <string name="seed_grey">Grey</string>
     <string name="settings_theme_settings_desc">Change this app\'s theme</string>
     <string name="settings_configuration">Configuration</string>
     <string name="settings_theme_mode">Theme mode</string>

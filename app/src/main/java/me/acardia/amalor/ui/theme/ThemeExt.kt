@@ -1,17 +1,38 @@
 package me.acardia.amalor.ui.theme
 
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import com.materialkolor.PaletteStyle as MaterialKolorPaletteStyle
 import com.materialkolor.material3.dynamicColorScheme
 import com.materialkolor.dynamiccolor.ColorSpec
 
 internal val LocalAmalorDarkTheme = compositionLocalOf { false }
+
+private data class SchemeKey(val color: Color, val dark: Boolean, val style: PaletteStyle, val spec: ThemeColorSpec)
+
+// Keep two full sets of swatches plus the system accents.
+private val schemes = LruCache<SchemeKey, ColorScheme>(40)
+
+@Composable
+internal fun rememberThemeScheme(color: Color, dark: Boolean, style: PaletteStyle, spec: ThemeColorSpec): ColorScheme? {
+    val key = remember(color, dark, style, spec) { SchemeKey(color, dark, style, style.effectiveSpec(spec)) }
+    val cached = remember(key) { schemes.get(key) }
+    return produceState(cached, key) {
+        value = cached ?: withContext(Dispatchers.Default) {
+            dynamicColorScheme(color, dark, style, colorSpec = key.spec).also { schemes.put(key, it) }
+        }
+    }.value
+}
 
 @Stable
 fun dynamicColorScheme(
