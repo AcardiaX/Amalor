@@ -5,7 +5,6 @@ Release 工作流读取“上一个正式 Release 的 tag → 本次提交”之
 ## 内容格式
 
 - 简体中文区块在前，English 区块在后。
-- 🌟 亮点 / Highlights：本次提交及各分类数量。
 - 📝 更新内容 / What's Changed：按以下分类列出提交标题。
   - ✨ 新增功能 / New Features
   - ⚡ 优化与改进 / Improvements
